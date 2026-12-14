@@ -6,7 +6,8 @@ import { audit } from "@/lib/audit"
 import { refreshData } from "@/lib/revalidate"
 import { readGrid } from "@/lib/import/csv"
 import { parseAttendanceGrid } from "@/lib/import/attendance"
-import { applyAttendanceImport, refreshDerivedMemberData } from "@/lib/import/apply"
+import { applyAttendanceImport, refreshDerivedMemberData, type ClearableField } from "@/lib/import/apply"
+import { deleteUpload, overlappingLegacyUploads } from "@/lib/import/delete-upload"
 import { promoteFoundMembers } from "@/lib/status-progression"
 import { syncHeadcountsFromRegister } from "@/lib/headcount-sync"
 import { storeFile } from "@/lib/blob"
@@ -138,7 +139,7 @@ export async function commitAttendanceImport(
     const blobUrl = await storeFile("attendance", file.name, buf, file.type)
     const upload = await prisma.upload.create({ data: { kind: "attendance", fileName: file.name, blobUrl, status: "processing" } })
     uploadId = upload.id
-    const sum = await applyAttendanceImport(prisma, parsed, { createUnmatchedNoPhone })
+    const sum = await applyAttendanceImport(prisma, parsed, { createUnmatchedNoPhone, uploadId: upload.id })
     const headcount = await syncHeadcountsFromRegister(prisma, serviceDates, upload.id)
     const labelsSet = await applySundayLabels(serviceDates, labels, upload.id)
     await prisma.upload.update({
@@ -238,12 +239,7 @@ export async function searchPendingAttendanceMembers(uploadId: number, row: numb
     }
     const upload = await prisma.upload.findUnique({ where: { id: uploadId }, select: { kind: true, summary: true } })
     if (!upload || upload.kind !== "attendance") throw new Error("Attendance upload not found")
-    const summary = jsonObject(upload.summary)
-    const pending = summary?.membersPendingApproval
-    const candidate = Array.isArray(pending)
-      ? pendingPerson(pending.find((item) => jsonObject(item)?.row === row), row)
-      : null
-    if (!candidate) throw new Error("Pending member could not be found; refresh and try again")
+    if (!findReviewEntry(jsonObject(upload.summary), row)) throw new Error("Pending member could not be found; refresh and try again")
 
     const term = query.trim()
     if (term.length < 2) throw new Error("Enter at least 2 characters to search")
@@ -305,13 +301,11 @@ export async function resolvePendingAttendanceImport(
     const upload = await prisma.upload.findUnique({ where: { id: uploadId } })
     if (!upload || upload.kind !== "attendance") throw new Error("Attendance upload not found")
     const summary = jsonObject(upload.summary)
-    const pending = summary?.membersPendingApproval
-    if (!summary || !Array.isArray(pending)) throw new Error("This upload has no pending member reviews")
-    const candidate = pendingPerson(pending.find((item) => {
-      const entry = jsonObject(item)
-      return entry?.row === row
-    }), row)
-    if (!candidate) throw new Error("Pending member could not be found; refresh and try again")
+    const found = findReviewEntry(summary, row)
+    if (!summary || !found) throw new Error("Pending member could not be found; refresh and try again")
+    const candidate = found.person
+    if (!candidate && decision === "approve") throw new Error("This person’s details weren’t kept with the upload, so they can only be dismissed")
+    const filled: { memberId: number; field: ClearableField; value: string }[] = []
 
     let approvedMemberCreated = false
     let approvedMemberUpdated = false
@@ -320,7 +314,7 @@ export async function resolvePendingAttendanceImport(
     if (decision === "approve") {
       const settings = await getSettings()
       if (selectedMemberId === undefined && !settings.statuses.includes(status)) throw new Error("Choose a valid member status")
-      const updatedCandidate = { ...candidate, status }
+      const updatedCandidate = { ...candidate!, status }
       const { member, created, updated, marksAdded, promoted } = await prisma.$transaction(async (tx) => {
         let existing: { id: number; firstName: string; lastName: string; nameKey: string; phone: string | null; phoneKey: string | null; altPhone: string | null; email: string | null; gender: string | null; personResponsible: string | null } | null = null
         if (selectedMemberId !== undefined) {
@@ -329,6 +323,9 @@ export async function resolvePendingAttendanceImport(
             select: { id: true, firstName: true, lastName: true, nameKey: true, phone: true, phoneKey: true, altPhone: true, email: true, gender: true, personResponsible: true },
           })
           if (!existing) throw new Error("Selected member is no longer available")
+        } else if (found.list === "membersNeedingConfirm") {
+          // Matched several people at import time: no single match, so "create new" means a new record.
+          existing = null
         } else {
           const registered = await tx.member.findMany({
             where: { deletedAt: null },
@@ -355,20 +352,26 @@ export async function resolvePendingAttendanceImport(
             status: updatedCandidate.status,
             personResponsible: updatedCandidate.personResponsible,
             flags: updatedCandidate.flags,
+            uploadId,
           },
           select: { id: true },
         })
         let updated = false
         if (existing) {
           const data: Prisma.MemberUpdateInput = {}
-          if (!existing.email && updatedCandidate.email) data.email = updatedCandidate.email
-          if (!existing.gender && updatedCandidate.gender) data.gender = updatedCandidate.gender
-          if (!existing.personResponsible && updatedCandidate.personResponsible) data.personResponsible = updatedCandidate.personResponsible
+          for (const field of ["email", "gender", "personResponsible"] as const) {
+            const value = updatedCandidate[field]
+            if (!existing[field] && value) {
+              data[field] = value
+              filled.push({ memberId: existing.id, field, value })
+            }
+          }
           if (!existing.phone && updatedCandidate.phone) {
             data.phone = updatedCandidate.phone
             data.phoneKey = updatedCandidate.phoneKey
           } else if (existing.phone && updatedCandidate.phone && !existing.altPhone && existing.phoneKey !== updatedCandidate.phoneKey) {
             data.altPhone = updatedCandidate.phone
+            filled.push({ memberId: existing.id, field: "altPhone", value: updatedCandidate.phone })
           }
           if (!existing.lastName && updatedCandidate.lastName) {
             data.lastName = updatedCandidate.lastName
@@ -380,7 +383,7 @@ export async function resolvePendingAttendanceImport(
           }
         } else {
           await tx.statusHistory.create({
-            data: { memberId: saved.id, old: null, new: updatedCandidate.status, reason: "Approved from weekly attendance import" },
+            data: { memberId: saved.id, old: null, new: updatedCandidate.status, reason: "Approved from weekly attendance import", uploadId },
           })
         }
         let marksAdded = 0
@@ -388,14 +391,15 @@ export async function resolvePendingAttendanceImport(
           const service = await tx.service.findUnique({ where: { date: new Date(`${iso}T00:00:00.000Z`) }, select: { id: true } })
           if (!service) throw new Error(`The attendance service for ${iso} no longer exists`)
           const result = await tx.attendance.createMany({
-            data: [{ memberId: saved.id, serviceId: service.id }],
+            data: [{ memberId: saved.id, serviceId: service.id, uploadId }],
             skipDuplicates: true,
           })
+          await tx.uploadMark.createMany({ data: [{ uploadId, memberId: saved.id, serviceId: service.id }], skipDuplicates: true })
           marksAdded += result.count
         }
         // A merged existing person who gained a new Sunday moves up a stage.
         const promoted = existing && marksAdded > 0
-          ? await promoteFoundMembers(tx, [existing.id], "Attended again (merged during import review)")
+          ? await promoteFoundMembers(tx, [existing.id], "Attended again (merged during import review)", uploadId)
           : 0
         return { member: saved, created: !existing, updated, marksAdded, promoted }
       })
@@ -405,16 +409,17 @@ export async function resolvePendingAttendanceImport(
       approvedPromoted = promoted
       await refreshDerivedMemberData(prisma)
       // Keep the weekly headcount in step with the attendance this merge added.
-      if (marksAdded > 0) await syncHeadcountsFromRegister(prisma, candidate.present, uploadId)
+      if (marksAdded > 0) await syncHeadcountsFromRegister(prisma, updatedCandidate.present, uploadId)
       await audit("import_approve", "member", member.id, null, { uploadId, row })
     } else {
-      await audit("import_reject", "upload", uploadId, null, { row, name: `${candidate.firstName} ${candidate.lastName}`.trim() })
+      await audit("import_reject", "upload", uploadId, null, { row, name: found.name })
     }
 
-    const remaining = pending.filter((item) => jsonObject(item)?.row !== row)
+    const remaining = found.entries.filter((item) => jsonObject(item)?.row !== row)
     const nextSummary: Prisma.JsonObject = {
       ...summary,
-      membersPendingApproval: remaining,
+      [found.list]: remaining,
+      ...(filled.length ? { filled: [...(Array.isArray(summary.filled) ? summary.filled : []), ...filled] } : {}),
       ...(decision === "reject"
         ? { rejected: [...(Array.isArray(summary.rejected) ? summary.rejected : []), { row, reason: "Rejected during review" }] }
         : {
@@ -429,15 +434,80 @@ export async function resolvePendingAttendanceImport(
       data: {
         summary: nextSummary,
         rowsOk: upload.rowsOk + (decision === "approve" ? 1 : 0),
-        rowsFailed: upload.rowsFailed + (decision === "reject" ? 1 : 0),
-        status: remaining.length || (Array.isArray(summary.membersNeedingConfirm) && summary.membersNeedingConfirm.length > 0)
-          ? "needs review"
-          : "completed",
+        // "Needs confirm" people were already counted as failed; a rejection there changes nothing.
+        rowsFailed: Math.max(0, upload.rowsFailed + (decision === "reject" ? (found.list === "membersNeedingConfirm" ? 0 : 1) : (found.list === "membersNeedingConfirm" ? -1 : 0))),
+        status: reviewsLeft(nextSummary) ? "needs review" : "completed",
       },
     })
     refreshData()
     return { ok: true as const }
   } catch (e) {
     return { ok: false as const, error: e instanceof Error ? e.message : "Could not resolve member review" }
+  }
+}
+
+type ReviewList = "membersPendingApproval" | "membersNeedingConfirm"
+
+/** Find a person waiting for review in either list of an upload's summary. */
+function findReviewEntry(summary: Prisma.JsonObject | null, row: number) {
+  if (!summary) return null
+  for (const list of ["membersPendingApproval", "membersNeedingConfirm"] as ReviewList[]) {
+    const entries = summary[list]
+    if (!Array.isArray(entries)) continue
+    const item = entries.find((e) => jsonObject(e)?.row === row)
+    const entry = jsonObject(item ?? null)
+    if (!entry) continue
+    const person = pendingPerson(item, row)
+    const name = typeof entry.name === "string" ? entry.name : person ? `${person.firstName} ${person.lastName}`.trim() : `Row ${row}`
+    return { list, entries, person, name }
+  }
+  return null
+}
+
+function reviewsLeft(summary: Prisma.JsonObject) {
+  return (["membersPendingApproval", "membersNeedingConfirm"] as const)
+    .some((k) => Array.isArray(summary[k]) && (summary[k] as Prisma.JsonArray).length > 0)
+}
+
+/** What deleting an upload will touch, shown before the person confirms. */
+export async function previewUploadDelete(uploadId: number) {
+  await requirePermission("imports.manage")
+  try {
+    if (!Number.isSafeInteger(uploadId) || uploadId < 1) throw new Error("Invalid upload")
+    const upload = await prisma.upload.findUnique({
+      where: { id: uploadId },
+      select: { fileName: true, kind: true, _count: { select: { attendance: true, members: true, statusHistory: true, headcounts: true, marks: true } } },
+    })
+    if (!upload) throw new Error("Upload not found")
+    const overlapping = await overlappingLegacyUploads(prisma, uploadId)
+    return {
+      ok: true as const,
+      fileName: upload.fileName,
+      kind: upload.kind,
+      marks: upload._count.attendance,
+      members: upload._count.members,
+      statusChanges: upload._count.statusHistory,
+      headcounts: upload._count.headcounts,
+      /** Nothing was recorded against this upload (e.g. imported before tracking and not matched). */
+      untracked: upload.kind === "attendance" && upload._count.attendance + upload._count.marks + upload._count.members === 0,
+      overlapping,
+    }
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Could not load the upload" }
+  }
+}
+
+export async function deleteUploadAction(uploadId: number) {
+  await requirePermission("imports.manage")
+  try {
+    if (!Number.isSafeInteger(uploadId) || uploadId < 1) throw new Error("Invalid upload")
+    const before = await prisma.upload.findUnique({ where: { id: uploadId }, select: { fileName: true, kind: true, uploadedAt: true, rowsOk: true, rowsFailed: true } })
+    if (!before) throw new Error("Upload not found")
+    const result = await deleteUpload(prisma, uploadId)
+    await audit("upload_delete", "upload", uploadId, before, result)
+    refreshData()
+    return { ok: true as const, ...result }
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : "Could not delete the upload" }
   }
 }

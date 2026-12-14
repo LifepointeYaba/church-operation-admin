@@ -13,7 +13,7 @@ import { resolvePendingAttendanceImport, searchPendingAttendanceMembers } from "
 
 type SearchResult = Extract<Awaited<ReturnType<typeof searchPendingAttendanceMembers>>, { ok: true }>
 type MemberCandidate = SearchResult["members"][number]
-type PendingPerson = { row: number; name: string; phone: string | null; email: string | null; gender: string | null; reason: "not_matched" | "not_on_link" }
+type PendingPerson = { row: number; name: string; phone: string | null; email: string | null; gender: string | null; reason: "not_matched" | "not_on_link" | "ambiguous"; canApprove: boolean }
 type PendingUpload = { id: number; fileName: string; people: PendingPerson[]; linkRegistrants: MemberCandidate[] }
 
 export function PendingAttendanceReviews({ uploads, statuses }: { uploads: PendingUpload[]; statuses: string[] }) {
@@ -52,7 +52,7 @@ function PendingPersonReview({
   suggestions: MemberCandidate[]
 }) {
   const confirm = useConfirm()
-  const [query, setQuery] = useState(person.name)
+  const [query, setQuery] = useState(person.reason === "ambiguous" ? person.phone ?? person.email ?? person.name : person.name)
   const [members, setMembers] = useState<MemberCandidate[]>(suggestions)
   const [selected, setSelected] = useState<MemberCandidate | null>(null)
   const [status, setStatus] = useState(defaultStatus)
@@ -86,7 +86,7 @@ function PendingPersonReview({
 
   async function decide(decision: "approve" | "reject", memberId?: number) {
     if (decision === "reject") {
-      const ok = await confirm({ title: `Reject ${person.name}?`, description: "Their attendance from this file won’t be recorded.", confirmLabel: "Reject", destructive: true })
+      const ok = await confirm({ title: `${person.canApprove ? "Reject" : "Dismiss"} ${person.name}?`, description: "Their attendance from this file won’t be recorded.", confirmLabel: person.canApprove ? "Reject" : "Dismiss", destructive: true })
       if (!ok) return
     }
     decideMutation.mutate({ decision, memberId })
@@ -98,11 +98,19 @@ function PendingPersonReview({
         <p className="font-medium">
           {person.name} <span className="text-muted-foreground">(row {person.row})</span>
           {person.reason === "not_on_link" && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">First timer · not on link</span>}
+          {person.reason === "ambiguous" && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-900 dark:bg-sky-900/40 dark:text-sky-100">Matches several people</span>}
         </p>
+        {person.reason === "ambiguous" && person.canApprove && (
+          <p className="text-xs text-muted-foreground">Their phone, email or name matches more than one registered person. Search and pick the right one to link, or create them as a new person.</p>
+        )}
+        {!person.canApprove && (
+          <p className="text-xs text-muted-foreground">This upload didn’t keep their details and the original file isn’t available, so they can only be dismissed. Mark them present by hand if needed.</p>
+        )}
         <p className="text-xs text-muted-foreground">
           Uploaded: {[person.phone, person.email, person.gender].filter(Boolean).join(" · ") || "No contact details"}
         </p>
       </div>
+      {person.canApprove && <>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           aria-label={`Search existing members for ${person.name}`}
@@ -144,17 +152,18 @@ function PendingPersonReview({
           Selected: {selected.firstName} {selected.lastName}. Approval will add attendance and fill blank profile fields only.
         </p>
       )}
+      </>}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        {!selected && (
+        {person.canApprove && !selected && (
           <>
             <SelectField aria-label={`New member status for ${person.name}`} value={status} onChange={(event) => setStatus(event.target.value)} disabled={pending}>
               {statuses.map((item) => <option key={item} value={item}>{item}</option>)}
             </SelectField>
-            <Button loading={decideMutation.isPending && decideMutation.variables?.decision === "approve"} disabled={pending} onClick={() => decide("approve")}>Create new & approve</Button>
+            <Button loading={decideMutation.isPending && decideMutation.variables?.decision === "approve"} disabled={pending} onClick={() => decide("approve")}>{person.reason === "ambiguous" ? "Create as new person" : "Create new & approve"}</Button>
           </>
         )}
-        {selected && <Button loading={decideMutation.isPending && decideMutation.variables?.decision === "approve"} disabled={pending} onClick={() => decide("approve", selected.id)}>Link and approve</Button>}
-        <Button variant="outline" loading={decideMutation.isPending && decideMutation.variables?.decision === "reject"} disabled={pending} onClick={() => decide("reject")}>Reject</Button>
+        {person.canApprove && selected && <Button loading={decideMutation.isPending && decideMutation.variables?.decision === "approve"} disabled={pending} onClick={() => decide("approve", selected.id)}>Link and approve</Button>}
+        <Button variant="outline" loading={decideMutation.isPending && decideMutation.variables?.decision === "reject"} disabled={pending} onClick={() => decide("reject")}>{person.canApprove ? "Reject" : "Dismiss"}</Button>
       </div>
     </li>
   )

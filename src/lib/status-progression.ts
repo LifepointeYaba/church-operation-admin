@@ -17,7 +17,7 @@ export function nextStatus(status: string): string | null {
 type Db = Pick<PrismaClient, "member" | "statusHistory">
 
 /** Move each member up one stage (at most once per call). Returns how many were promoted. */
-export async function promoteFoundMembers(db: Db, memberIds: Iterable<number>, reason: string): Promise<number> {
+export async function promoteFoundMembers(db: Db, memberIds: Iterable<number>, reason: string, uploadId?: number): Promise<number> {
   const ids = [...new Set(memberIds)]
   if (!ids.length) return 0
   const members = await db.member.findMany({
@@ -32,7 +32,7 @@ export async function promoteFoundMembers(db: Db, memberIds: Iterable<number>, r
   }
   if (members.length) {
     await db.statusHistory.createMany({
-      data: members.map((m) => ({ memberId: m.id, old: m.status, new: NEXT_STATUS[m.status], reason })),
+      data: members.map((m) => ({ memberId: m.id, old: m.status, new: NEXT_STATUS[m.status], reason, uploadId })),
     })
   }
   return members.length

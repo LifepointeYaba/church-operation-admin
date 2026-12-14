@@ -25,7 +25,8 @@ const ZERO: Breakdown = { workers: 0, members: 0, firstTimers: 0, secondTimers: 
  * - Headcount that follows the register → refresh the register numbers, keep children and guests.
  * - Headcount entered by hand or from the Chart sheet → leave it alone.
  */
-export async function syncHeadcountsFromRegister(db: PrismaClient, dates: string[], uploadId: number): Promise<HeadcountSyncResult> {
+/** `uploadId` null re-syncs without changing which upload a headcount is linked to (used after deleting an upload). */
+export async function syncHeadcountsFromRegister(db: PrismaClient, dates: string[], uploadId: number | null): Promise<HeadcountSyncResult> {
   const res: HeadcountSyncResult = { created: [], refreshed: [], kept: [] }
   const sorted = [...new Set(dates)].sort()
   if (!sorted.length) return res
@@ -45,7 +46,7 @@ export async function syncHeadcountsFromRegister(db: PrismaClient, dates: string
       await db.serviceHeadcount.create({ data: { ...values, children: 0, total, serviceId: service.id, uploadId, fromRegister: true } })
       res.created.push(date)
     } else if (followsRegister(current)) {
-      await db.serviceHeadcount.update({ where: { id: current.id }, data: { ...values, total, uploadId, fromRegister: true } })
+      await db.serviceHeadcount.update({ where: { id: current.id }, data: { ...values, total, ...(uploadId != null ? { uploadId } : {}), fromRegister: true } })
       res.refreshed.push(date)
     } else {
       res.kept.push(date)

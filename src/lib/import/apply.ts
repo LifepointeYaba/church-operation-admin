@@ -11,13 +11,24 @@ export type ImportSummary = {
   membersAdded: number
   membersUpdated: number
   membersPromoted: number
-  membersNeedingConfirm: { row: number; name: string }[]
+  /** Matched several registered people; `person` is kept so they can be resolved in the review list. */
+  membersNeedingConfirm: { row: number; name: string; person?: ParsedPerson; reason?: "contact" | "name" }[]
   /** `not_on_link`: a new person on a Sunday whose first-timer link was used, but they didn't register on it. */
   membersPendingApproval: { row: number; person: ParsedPerson; reason?: "not_matched" | "not_on_link" }[]
   servicesAdded: number
   attendanceAdded: number
   rejected: { row?: number; header?: string; reason: string }[]
+  /** Blank profile fields the file filled in on existing people, so deleting the upload can clear them again. */
+  filled: { memberId: number; field: ClearableField; value: string }[]
+  /** Sundays this upload created. */
+  servicesCreated: string[]
 }
+
+export const FILL_FIELDS = ["email", "gender", "personResponsible"] as const
+export type FillField = (typeof FILL_FIELDS)[number]
+/** Fields an upload (or its review) may fill on an existing person, which deleting the upload clears again. */
+export const CLEARABLE_FIELDS = [...FILL_FIELDS, "altPhone"] as const
+export type ClearableField = (typeof CLEARABLE_FIELDS)[number]
 
 const toDate = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 
@@ -32,7 +43,7 @@ async function ensureServices(db: Db, services: { date: string; recordTaken: boo
     })
   }
   const all = await db.service.findMany({ where: { date: { in: services.map((s) => toDate(s.date)) } } })
-  return { added: missing.length, byDate: new Map(all.map((s) => [s.date.toISOString().slice(0, 10), s])) }
+  return { added: missing.length, created: missing.map((s) => s.date), byDate: new Map(all.map((s) => [s.date.toISOString().slice(0, 10), s])) }
 }
 
 /**
@@ -44,8 +55,9 @@ async function ensureServices(db: Db, services: { date: string; recordTaken: boo
 export async function applyAttendanceImport(
   db: Db,
   parsed: AttendanceParseResult,
-  opts: { createUnmatchedNoPhone?: boolean } = {},
+  opts: { createUnmatchedNoPhone?: boolean; uploadId?: number } = {},
 ): Promise<ImportSummary> {
+  const { uploadId } = opts
   const summary: ImportSummary = {
     membersAdded: 0,
     membersUpdated: 0,
@@ -58,10 +70,13 @@ export async function applyAttendanceImport(
       ...parsed.rejectedColumns.map((c) => ({ header: c.header, reason: c.reason })),
       ...parsed.rejectedRows.map((r) => ({ row: r.row, reason: r.reason })),
     ],
+    filled: [],
+    servicesCreated: [],
   }
 
-  const { added, byDate } = await ensureServices(db, parsed.services)
+  const { added, created: servicesCreated, byDate } = await ensureServices(db, parsed.services)
   summary.servicesAdded = added
+  summary.servicesCreated = servicesCreated
 
   // Teams
   const teamNames = [...new Set(parsed.people.flatMap((p) => p.teams))]
@@ -81,7 +96,7 @@ export async function applyAttendanceImport(
   for (const p of parsed.people) {
     const result = matchAttendancePerson(p, existing)
     if (result.kind === "ambiguous" && (result.reason === "contact" || !opts.createUnmatchedNoPhone)) {
-      summary.membersNeedingConfirm.push({ row: p.row, name: `${p.firstName} ${p.lastName}`.trim() })
+      summary.membersNeedingConfirm.push({ row: p.row, name: `${p.firstName} ${p.lastName}`.trim(), person: p, reason: result.reason })
       continue
     }
     const match = result.kind === "matched" ? result.member : undefined
@@ -89,9 +104,13 @@ export async function applyAttendanceImport(
       idForRow.set(p.row, match.id)
       foundIds.add(match.id)
       const data: Prisma.MemberUpdateInput = {}
-      if (!match.email && p.email) data.email = p.email
-      if (!match.gender && p.gender) data.gender = p.gender
-      if (!match.personResponsible && p.personResponsible) data.personResponsible = p.personResponsible
+      for (const field of FILL_FIELDS) {
+        const value = p[field]
+        if (!match[field] && value) {
+          data[field] = value
+          summary.filled.push({ memberId: match.id, field, value })
+        }
+      }
       if (Object.keys(data).length) {
         await db.member.update({ where: { id: match.id }, data })
         summary.membersUpdated++
@@ -120,13 +139,14 @@ export async function applyAttendanceImport(
         status: p.status,
         personResponsible: p.personResponsible,
         flags: p.flags,
+        uploadId,
       })),
     })
   }
   summary.membersAdded = toCreate.length
   if (toCreate.length) {
     const created = await db.member.findMany({
-      where: { nameKey: { in: toCreate.map((p) => p.nameKey) } },
+      where: { nameKey: { in: toCreate.map((p) => p.nameKey) }, ...(uploadId ? { uploadId } : {}) },
       select: { id: true, nameKey: true, phoneKey: true },
       orderBy: { id: "asc" },
     })
@@ -141,23 +161,23 @@ export async function applyAttendanceImport(
     await db.statusHistory.createMany({
       data: toCreate
         .filter((p) => idForRow.has(p.row))
-        .map((p) => ({ memberId: idForRow.get(p.row)!, old: null, new: p.status, reason: "Imported from attendance file" })),
+        .map((p) => ({ memberId: idForRow.get(p.row)!, old: null, new: p.status, reason: "Imported from attendance file", uploadId })),
     })
   }
 
   // Team links and attendance
-  const links: { memberId: number; teamId: number }[] = []
-  const marks: { memberId: number; serviceId: number }[] = []
+  const links: { memberId: number; teamId: number; uploadId?: number }[] = []
+  const marks: { memberId: number; serviceId: number; uploadId?: number }[] = []
   for (const p of parsed.people) {
     const memberId = idForRow.get(p.row)
     if (!memberId) continue
     p.teams.forEach((t) => {
       const teamId = teams.get(t.toLowerCase())
-      if (teamId) links.push({ memberId, teamId })
+      if (teamId) links.push({ memberId, teamId, uploadId })
     })
     p.present.forEach((iso) => {
       const s = byDate.get(iso)
-      if (s) marks.push({ memberId, serviceId: s.id })
+      if (s) marks.push({ memberId, serviceId: s.id, uploadId })
     })
   }
   if (links.length) await db.memberTeam.createMany({ data: links, skipDuplicates: true })
@@ -177,8 +197,16 @@ export async function applyAttendanceImport(
     const res = await db.attendance.createMany({ data: marks.slice(i, i + 5000), skipDuplicates: true })
     summary.attendanceAdded += res.count
   }
+  if (uploadId) {
+    for (let i = 0; i < marks.length; i += 5000) {
+      await db.uploadMark.createMany({
+        data: marks.slice(i, i + 5000).map((m) => ({ uploadId, memberId: m.memberId, serviceId: m.serviceId })),
+        skipDuplicates: true,
+      })
+    }
+  }
 
-  summary.membersPromoted = await promoteFoundMembers(db, promoteIds, "Attended again (attendance import)")
+  summary.membersPromoted = await promoteFoundMembers(db, promoteIds, "Attended again (attendance import)", uploadId)
 
   await refreshDerivedMemberData(db)
   return summary

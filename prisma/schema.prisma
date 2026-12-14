@@ -57,21 +57,26 @@ model Member {
   branch             String    @default("Main")
   personResponsible  String?   @map("person_responsible")
   firstSeenServiceId Int?      @map("first_seen_service_id")
+  /// The upload that created this person (deleting the upload removes them if they have no other attendance).
+  uploadId           Int?      @map("upload_id")
   flags              String[]  @default([])
   notes              String?
   deletedAt          DateTime? @map("deleted_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  firstSeenService Service?           @relation("FirstSeen", fields: [firstSeenServiceId], references: [id], onDelete: SetNull)
+  firstSeenService Service?             @relation("FirstSeen", fields: [firstSeenServiceId], references: [id], onDelete: SetNull)
   teams            MemberTeam[]
   attendance       Attendance[]
   statusHistory    StatusHistory[]
   followUps        FollowUp[]
   suggestions      StatusSuggestion[]
   firstTimerForms  FirstTimerResponse[]
+  uploadMarks      UploadMark[]
+  upload           Upload?              @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
   @@unique([nameKey, phoneKey])
+  @@index([uploadId])
   @@index([phoneKey])
   @@index([status])
   @@map("members")
@@ -86,12 +91,15 @@ model Team {
 }
 
 model MemberTeam {
-  memberId Int    @map("member_id")
-  teamId   Int    @map("team_id")
-  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  team     Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  memberId Int     @map("member_id")
+  teamId   Int     @map("team_id")
+  uploadId Int?    @map("upload_id")
+  member   Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  team     Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  upload   Upload? @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
   @@id([memberId, teamId])
+  @@index([uploadId])
   @@map("member_teams")
 }
 
@@ -103,10 +111,11 @@ model Service {
   /// What kind of Sunday it was, e.g. "Flicks & Talks" or "Easter". Empty means a regular Sunday.
   label       String?
 
-  attendance Attendance[]
-  headcounts ServiceHeadcount[]
-  notes      ServiceNote[]
-  firstSeen  Member[]           @relation("FirstSeen")
+  attendance  Attendance[]
+  headcounts  ServiceHeadcount[]
+  notes       ServiceNote[]
+  firstSeen   Member[]           @relation("FirstSeen")
+  uploadMarks UploadMark[]
 
   @@map("services")
 }
@@ -161,11 +170,15 @@ model Attendance {
   memberId  Int      @map("member_id")
   serviceId Int      @map("service_id")
   markedAt  DateTime @default(now()) @map("marked_at")
+  /// The upload that added this mark; null for marks made by hand or by the first-timer form.
+  uploadId  Int?     @map("upload_id")
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
   service   Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  upload    Upload?  @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
   @@id([memberId, serviceId])
   @@index([serviceId])
+  @@index([uploadId])
   @@map("attendance")
 }
 
@@ -225,9 +238,28 @@ model Upload {
   status     String   @default("completed")
   summary    Json?
 
-  headcounts ServiceHeadcount[]
+  headcounts    ServiceHeadcount[]
+  attendance    Attendance[]
+  members       Member[]
+  statusHistory StatusHistory[]
+  memberTeams   MemberTeam[]
+  marks         UploadMark[]
 
   @@map("uploads")
+}
+
+/// A present mark an upload contained (whether it added it or it was already recorded).
+model UploadMark {
+  uploadId  Int     @map("upload_id")
+  memberId  Int     @map("member_id")
+  serviceId Int     @map("service_id")
+  upload    Upload  @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  member    Member  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([uploadId, memberId, serviceId])
+  @@index([memberId, serviceId])
+  @@map("upload_marks")
 }
 
 model StatusHistory {
@@ -237,9 +269,12 @@ model StatusHistory {
   new       String
   changedAt DateTime @default(now()) @map("changed_at")
   reason    String?
+  uploadId  Int?     @map("upload_id")
   member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  upload    Upload?  @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
   @@index([memberId])
+  @@index([uploadId])
   @@map("status_history")
 }
 

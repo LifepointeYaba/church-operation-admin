@@ -207,7 +207,7 @@ export function AttendanceImport() {
               <p className="mt-1">Headcount already entered by hand for {done.headcount.kept.map(formatDate).join(", ")}, so it was left as is. Use “Fill from register” there to update it.</p>
             )}
             {done.membersNeedingConfirm.length > 0 && (
-              <p className="mt-1">Not imported — these names match several phoneless records, so please confirm by hand: {done.membersNeedingConfirm.map((m) => `${m.name} (row ${m.row})`).join(", ")}.</p>
+              <p className="mt-1">Not imported yet — these people match more than one registered person: {done.membersNeedingConfirm.map((m) => `${m.name} (row ${m.row})`).join(", ")}. Pick the right person for each under <a className="underline" href="#review">Pending member approvals</a>.</p>
             )}
           </AlertDescription>
         </Alert>
