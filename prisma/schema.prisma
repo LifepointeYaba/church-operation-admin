@@ -62,6 +62,8 @@ model Member {
   flags              String[]  @default([])
   notes              String?
   deletedAt          DateTime? @map("deleted_at")
+  /// Set when the person unsubscribes from church emails (year wrap). They are never emailed one again.
+  emailOptOutAt      DateTime? @map("email_opt_out_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -73,6 +75,8 @@ model Member {
   suggestions      StatusSuggestion[]
   firstTimerForms  FirstTimerResponse[]
   uploadMarks      UploadMark[]
+  wraps            WrapRecipient[]
+  wrapTests        WrapTest[]
   upload           Upload?              @relation(fields: [uploadId], references: [id], onDelete: SetNull)
 
   @@unique([nameKey, phoneKey])
@@ -323,6 +327,74 @@ model AuditLog {
   @@index([actorId])
   @@index([entity, entityId])
   @@map("audit_log")
+}
+
+/// One year's "Wrapped": the email template, the categories and the sending settings.
+model WrapCampaign {
+  id           Int       @id @default(autoincrement())
+  year         Int       @unique
+  subject      String
+  body         String
+  whatsapp     String
+  categories   Json
+  batchSize    Int       @default(100) @map("batch_size")
+  /// Hash of the email that was last tested; the wrap can only be approved while it matches.
+  testedHash   String?   @map("tested_hash")
+  /// Set on approval: numbers, categories and the email are frozen from then on.
+  approvedAt   DateTime? @map("approved_at")
+  approvedById String?   @map("approved_by_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  recipients WrapRecipient[]
+  tests      WrapTest[]
+
+  @@map("wrap_campaigns")
+}
+
+/// One person's wrap. The unique key and `status` are what stop anyone being emailed twice.
+model WrapRecipient {
+  id          Int       @id @default(autoincrement())
+  campaignId  Int       @map("campaign_id")
+  memberId    Int       @map("member_id")
+  /// Unguessable part of the private link.
+  token       String    @unique
+  /// What the wrap shows, frozen on approval.
+  data        Json
+  /// waiting → sending → sent | failed | check (we can't tell if it went out)
+  status      String    @default("waiting")
+  email       String?
+  error       String?
+  attemptedAt DateTime? @map("attempted_at")
+  sentAt      DateTime? @map("sent_at")
+  whatsappAt  DateTime? @map("whatsapp_at")
+  openedAt    DateTime? @map("opened_at")
+
+  campaign WrapCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  member   Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, memberId])
+  @@index([campaignId, status])
+  @@index([memberId])
+  @@map("wrap_recipients")
+}
+
+/// A test email. Its link works for a few days and never counts as sent for the member.
+model WrapTest {
+  id         Int      @id @default(autoincrement())
+  campaignId Int      @map("campaign_id")
+  memberId   Int      @map("member_id")
+  token      String   @unique
+  data       Json
+  sentTo     String   @map("sent_to")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  campaign WrapCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  member   Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId])
+  @@index([memberId])
+  @@map("wrap_tests")
 }
 
 model Setting {

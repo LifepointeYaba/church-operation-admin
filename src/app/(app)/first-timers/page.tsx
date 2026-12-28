@@ -1,7 +1,7 @@
 import Link from "next/link"
-import { headers } from "next/headers"
 import QRCode from "qrcode"
 import { requirePermission } from "@/lib/auth"
+import { baseUrl, isLocalUrl } from "@/lib/base-url"
 import { prisma } from "@/lib/db"
 import { linkWindow, upcomingSunday } from "@/lib/first-timers"
 import { formatDate, fromIso, isSunday, isoDate } from "@/lib/dates"
@@ -15,14 +15,6 @@ import { cn } from "@/lib/utils"
 import { CopyLinkButton, DeleteLinkButton, DeleteRegistrationButton, DownloadQrButton, GenerateLinkForm, LinkActiveToggle } from "./first-timers-client"
 
 export const metadata = { title: "First timer link" }
-
-async function baseUrl() {
-  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "")
-  const h = await headers()
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000"
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")
-  return `${proto}://${host}`
-}
 
 export default async function FirstTimersPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   await requirePermission("attendance.mark")
@@ -51,7 +43,7 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
     ])
     : [null, null]
   const window = link ? linkWindow(link.serviceDate) : null
-  const localOnly = url ? /\/\/(localhost|127\.0\.0\.1)/.test(url) : false
+  const localOnly = url ? isLocalUrl(url) : false
 
   return (
     <div className="stagger space-y-4">

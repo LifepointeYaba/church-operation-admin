@@ -4,8 +4,8 @@ import { authConfig } from "@/lib/auth.config"
 
 const { auth } = NextAuth(authConfig)
 
-// /welcome is the public first-timer form (shared by link / QR code).
-const PUBLIC = ["/login", "/reset-password", "/api/auth", "/welcome"]
+// /welcome is the public first-timer form (shared by link / QR code); /wrapped is a member's private year wrap link.
+const PUBLIC = ["/login", "/reset-password", "/api/auth", "/welcome", "/wrapped"]
 
 export default auth((req) => {
   const { pathname } = req.nextUrl

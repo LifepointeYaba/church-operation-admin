@@ -1,0 +1,77 @@
+/* The wrap keeps its own colours in light and dark mode. */
+.stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #c2410c; color: #fff; font-family: var(--font-nunito), system-ui, sans-serif; user-select: none; }
+.card { position: absolute; inset: 0; isolation: isolate; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 64px 28px 84px; background: #c2410c; color: #fff; }
+.card > * { position: relative; z-index: 1; }
+.orange { background: #c2410c; }
+.bark { background: #5a2804; }
+.sun { background: #f5b83d; color: #2a2a2a; }
+.leaf { background: #a2c93a; color: #2a2a2a; }
+.card p { font-size: 18px; line-height: 1.45; }
+.big { font-family: var(--font-quicksand), sans-serif; font-weight: 700; font-size: 34px; line-height: 1.08; text-wrap: balance; overflow-wrap: anywhere; }
+.huge { font-size: 46px; }
+.num { font-family: var(--font-quicksand), sans-serif; font-weight: 700; font-size: 150px; line-height: 0.85; font-variant-numeric: tabular-nums; }
+.logo { width: 64px; height: 64px; padding: 7px; background: #fff; border-radius: 18px 6px; }
+
+.year { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; align-items: end; }
+.year > div { display: grid; gap: 4px; justify-items: center; font-size: 13px; font-weight: 700; }
+.dot { width: 100%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #ffffff88; }
+.dotOn { background: #f5b83d; box-shadow: none; }
+.run { display: flex; flex-wrap: wrap; gap: 7px; }
+.run span { width: 18px; height: 18px; border-radius: 100% 0; background: #c2410c; }
+
+.badge { display: grid; gap: 12px; padding: 28px 22px; background: #fff; color: #2a2a2a; border-radius: 48px 12px; }
+.badge .big { color: #c2410c; }
+.badge img { width: 60px; height: 60px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.facts dt { font-size: 14px; }
+.facts dd { font-family: var(--font-quicksand), sans-serif; font-weight: 700; font-size: 22px; line-height: 1.1; overflow-wrap: anywhere; }
+
+.leaves { position: absolute !important; inset: 0; z-index: 0 !important; overflow: hidden; pointer-events: none; }
+.leaves i { position: absolute; border-radius: 100% 0; background: currentColor; opacity: 0.2; animation: sway 6s ease-in-out infinite alternate; }
+.leaves .drop { top: -30px; width: 16px; height: 16px; opacity: 1; animation: fall 2.8s ease-in both; }
+
+.bars { position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 22px; right: 22px; z-index: 2; display: flex; gap: 5px; }
+.bars span { flex: 1; height: 4px; border-radius: 4px; overflow: hidden; background: #0005; }
+.bars i { display: block; height: 100%; width: 0; border-radius: 4px; background: #fff; }
+.bars .done { width: 100%; }
+.bars .now { width: 100%; }
+.bars .timed { animation: fill 5.5s linear both; }
+.bars .held { animation-play-state: paused; }
+
+.tap { position: absolute; top: 0; bottom: 0; z-index: 3; background: none; border: 0; cursor: pointer; }
+.tap:focus-visible { outline: 3px solid #fff; outline-offset: -8px; }
+.back { left: 0; width: 32%; }
+.next { left: 32%; right: 0; }
+.controls { position: absolute; z-index: 4; left: 20px; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 10px; justify-content: flex-end; pointer-events: none; }
+.controls button { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 12px; background: #2a2a2a; color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; }
+.controls button.quiet { background: #0003; }
+.controls button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.controls button:disabled { opacity: 0.7; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .enter { animation: wipe 0.65s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+  .enterBack { animation-name: wipeBack; }
+  .enter > *:not(.leaves) { animation: rise 0.6s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .enter > :nth-child(2) { animation-delay: 0.2s; }
+  .enter > :nth-child(3) { animation-delay: 0.35s; }
+  .enter > :nth-child(4) { animation-delay: 0.6s; }
+  .enter > :nth-child(5) { animation-delay: 0.8s; }
+  .enter .dotOn { animation: pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; animation-delay: calc(0.5s + var(--d) * 35ms); }
+  .enter .run span { animation: pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; animation-delay: calc(0.8s + var(--d) * 90ms); }
+  .enter .letter { display: inline-block; animation: letter 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both; animation-delay: calc(0.35s + var(--d) * 60ms); }
+  .enter > .badge.badge { animation: flip 0.9s cubic-bezier(0.2, 1.2, 0.4, 1) 0.45s both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaves i { animation: none !important; }
+  .leaves .drop { display: none; }
+}
+
+@keyframes wipe { from { clip-path: circle(0 at 90% 85%); } to { clip-path: circle(150% at 90% 85%); } }
+@keyframes wipeBack { from { clip-path: circle(0 at 10% 85%); } to { clip-path: circle(150% at 10% 85%); } }
+@keyframes rise { from { opacity: 0; transform: translateY(34px); } }
+@keyframes pop { from { transform: scale(0); } }
+@keyframes letter { from { opacity: 0; transform: translateY(-60px) rotate(-14deg); } }
+@keyframes flip { from { opacity: 0; transform: perspective(900px) rotateY(100deg) scale(0.7); } }
+@keyframes fill { from { width: 0; } to { width: 100%; } }
+@keyframes sway { from { transform: rotate(-10deg); } to { transform: rotate(14deg) translateY(-22px); } }
+@keyframes fall { to { transform: translate(30px, 110vh) rotate(420deg); } }

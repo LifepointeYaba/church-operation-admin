@@ -26,9 +26,10 @@ npm run dev
 | `DATABASE_URL` | Neon pooled connection (app) |
 | `DIRECT_URL` | Neon direct connection (migrations) |
 | `AUTH_SECRET` | Session signing — `openssl rand -base64 32` |
-| `APP_URL` | Links in password-reset emails |
+| `APP_URL` | Links in password-reset and year wrap emails; must be the live address before sending the year wrap |
 | `BLOB_READ_WRITE_TOKEN` | Optional. Keeps uploaded files and weekly backups in Vercel Blob |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Optional. Password-reset email (sender domain must be verified in Resend) |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Optional. Sends password-reset and year wrap emails from a Gmail account. Use an [app password](https://myaccount.google.com/apppasswords), not the normal password |
+| `SMTP_URL` | Optional. Use another mail server instead of Gmail (`smtps://user:pass@host:465`), or a local catcher while developing |
 | `CRON_SECRET` | Protects `/api/cron/backup` (Vercel sends it automatically) |
 
 ## Scripts
@@ -41,6 +42,15 @@ npm run dev
 | `npm run db:seed` | Import the CSVs in `data/` |
 | `npm run setup-admin` | Create the first Super Admin, or `--reset` any user's password |
 | `npm run db:studio` | Prisma Studio |
+
+## Year wrap
+
+**Year wrap** (Admin and Super Admin) builds each member's look back at the year from attendance: preview people, edit categories and the message, send yourself a test, approve, then send one batch a day.
+
+- People who came once get no wrap. Approving freezes the numbers and creates one private link per person (`/wrapped/<token>`).
+- Each person is reserved in the database before their email goes out, so nobody is emailed twice. An email whose fate is unknown becomes **Check** and is never resent automatically.
+- Real sending only works from the live site: `APP_URL` must be the public address. Gmail allows about 500 emails a day; the default batch is 100.
+- Rules live in `src/lib/wrap-shared.ts`, sending in `src/lib/wrap.ts`.
 
 ## Deploying (Vercel)
 

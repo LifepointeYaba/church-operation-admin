@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   "callLists.manage": "Approve or reject suggested status changes",
   "imports.manage": "Upload and import attendance files",
   "settings.manage": "Change thresholds, statuses and teams",
+  "wrap.manage": "Preview, edit and send the year wrap",
   "audit.view": "View the audit log",
   "users.manage": "Add, edit and remove users",
 } as const

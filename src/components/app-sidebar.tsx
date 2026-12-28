@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
-  BarChart3, CalendarCheck, ClipboardList, FileClock, LayoutDashboard, PhoneCall, QrCode, Settings, Upload, UserCog, Users,
+  BarChart3, CalendarCheck, ClipboardList, FileClock, Gift, LayoutDashboard, PhoneCall, QrCode, Settings, Upload, UserCog, Users,
   type LucideIcon,
 } from "lucide-react"
 import type { Permission } from "@/lib/permissions"
@@ -19,6 +19,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
   { group: "Overview", items: [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "dashboard.view" },
     { href: "/trends", label: "Trends", icon: BarChart3, perm: "dashboard.view" },
+    { href: "/year-wrap", label: "Year wrap", icon: Gift, perm: "wrap.manage" },
   ] },
   { group: "Sunday", items: [
     { href: "/attendance", label: "Mark attendance", icon: CalendarCheck, perm: "attendance.mark" },

@@ -140,6 +140,7 @@ export async function mergeMembers(keepId: number, removeId: number) {
   for (const f of ["email", "address", "gender", "personResponsible", "altPhone", "notes"] as const) {
     if (!keep[f] && remove[f]) fill[f] = remove[f]
   }
+  if (!keep.emailOptOutAt && remove.emailOptOutAt) fill.emailOptOutAt = remove.emailOptOutAt
   if (!keep.phone && remove.phone) Object.assign(fill, { phone: remove.phone, phoneKey: remove.phoneKey })
   await prisma.$transaction([
     prisma.$executeRaw`INSERT INTO attendance (member_id, service_id, marked_at)
@@ -151,6 +152,13 @@ export async function mergeMembers(keepId: number, removeId: number) {
     prisma.statusHistory.updateMany({ where: { memberId: removeId }, data: { memberId: keepId } }),
     prisma.firstTimerResponse.updateMany({ where: { memberId: removeId }, data: { memberId: keepId } }),
     prisma.statusSuggestion.deleteMany({ where: { memberId: removeId } }),
+    // Year wrap: if the removed record was already sent its wrap, keep that one (its link is in their inbox, and they mustn't get a second).
+    prisma.$executeRaw`DELETE FROM wrap_recipients k USING wrap_recipients r
+      WHERE k.member_id = ${keepId} AND r.member_id = ${removeId} AND k.campaign_id = r.campaign_id
+        AND k.status = 'waiting' AND k.whatsapp_at IS NULL AND (r.status <> 'waiting' OR r.whatsapp_at IS NOT NULL)`,
+    prisma.$executeRaw`UPDATE wrap_recipients r SET member_id = ${keepId}
+      WHERE r.member_id = ${removeId}
+        AND NOT EXISTS (SELECT 1 FROM wrap_recipients k WHERE k.member_id = ${keepId} AND k.campaign_id = r.campaign_id)`,
     prisma.member.update({ where: { id: keepId }, data: fill }),
     prisma.member.delete({ where: { id: removeId } }),
   ])
