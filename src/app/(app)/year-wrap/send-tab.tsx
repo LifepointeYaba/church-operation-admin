@@ -8,13 +8,12 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SelectField } from "@/components/select-field"
 import { useConfirm } from "@/components/confirm-dialog"
 import { useActionMutation } from "@/hooks/use-action-mutation"
 import { formatDate } from "@/lib/dates"
 import { approveAction, retryFailedAction, saveBatchSizeAction, sendStepAction, sendTestAction, unapproveAction } from "./actions"
-import { examples } from "./email-tab"
 import { stateOf } from "./people-tab"
+import { PersonPicker } from "./person-picker"
 import type { CampaignView, Entry, MailView, SendingView } from "./year-wrap-client"
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -25,10 +24,9 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
   const confirm = useConfirm()
   const router = useRouter()
   const [to, setTo] = useState(myEmail)
-  const [who, setWho] = useState("")
+  const [who, setWho] = useState<number | null>(null)
   const [size, setSize] = useState(String(campaign.batchSize))
-  const people = examples(getting)
-  const example = people.find((e) => String(e.id) === who) ?? people[0]
+  const example = getting.find((e) => e.id === who) ?? getting[0]
 
   const test = useActionMutation((v: { id: number; to: string }) => sendTestAction(year, v.id, v.to), {
     success: (_r, v) => ({ title: `Test sent to ${v.to}`, description: "Check the inbox, and spam too. The link in it works for 7 days." }),
@@ -106,7 +104,7 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
           <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); if (example) test.mutate({ id: example.id, to }) }}>
             <div className="grid gap-1.5"><Label htmlFor="test-to">Send the test to</Label><Input id="test-to" type="email" required value={to} onChange={(e) => setTo(e.target.value)} /></div>
             <div className="grid gap-1.5"><Label htmlFor="test-who">Using the wrap of</Label>
-              <SelectField id="test-who" className="w-full" value={example ? String(example.id) : ""} onValueChange={setWho} options={people.map((e) => ({ value: String(e.id), label: `${e.name} (${e.category})` }))} /></div>
+              <PersonPicker id="test-who" label="Using the wrap of" people={getting} value={example} onChange={setWho} /></div>
             <Button loading={test.isPending} disabled={!mail.ready || !example}>Send test</Button>
           </form>
           {mail.localLinks && <p className="text-sm text-muted-foreground">The app is running on this computer, so the link in a test only opens here. Real sending is only possible from the live site.</p>}

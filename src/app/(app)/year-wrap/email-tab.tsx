@@ -6,32 +6,25 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { SelectField } from "@/components/select-field"
 import { useActionMutation } from "@/hooks/use-action-mutation"
 import { defaultTemplate, EMAIL_TAGS, renderEmail, unknownTags, WHATSAPP_TAGS, whatsappText } from "@/lib/wrap-shared"
 import { saveTemplateAction } from "./actions"
+import { PersonPicker } from "./person-picker"
 import type { CampaignView, Entry } from "./year-wrap-client"
 
 type Field = "subject" | "body" | "whatsapp"
 
-/** One example per category to preview, then everyone else by search on the People tab. */
-export function examples(getting: Entry[]) {
-  const seen = new Set<string>()
-  return getting.filter((e) => !seen.has(e.category) && seen.add(e.category))
-}
-
 export function EmailTab({ year, campaign, getting, from }: { year: number; campaign: CampaignView; getting: Entry[]; from: string | null }) {
   const saved = { subject: campaign.subject, body: campaign.body, whatsapp: campaign.whatsapp }
   const [t, setT] = useState(saved)
-  const [who, setWho] = useState("")
+  const [who, setWho] = useState<number | null>(null)
   const last = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const wa = useRef<HTMLTextAreaElement>(null)
   const save = useActionMutation((v: typeof t) => saveTemplateAction(year, v), {
     success: { title: "Message saved", description: "Send yourself a test to see it in your inbox." },
   })
   const changed = (Object.keys(saved) as Field[]).some((k) => t[k] !== saved[k])
-  const options = useMemo(() => examples(getting), [getting])
-  const person = options.find((e) => String(e.id) === who) ?? options[0]
+  const person = getting.find((e) => e.id === who) ?? getting[0]
   const mail = useMemo(() => person && renderEmail(t, person.data, { link: "#", unsubscribe: "#", logo: "/brand/lifepointe-mark.png" }), [t, person])
   const typos = unknownTags(t.subject + t.body, EMAIL_TAGS)
   const waTypos = unknownTags(t.whatsapp, WHATSAPP_TAGS)
@@ -91,7 +84,7 @@ export function EmailTab({ year, campaign, getting, from }: { year: number; camp
         </CardHeader>
         <CardContent><div className="space-y-4">
           {!person || !mail ? <p className="text-sm text-muted-foreground">Nobody gets a wrap yet, so there’s nothing to preview.</p> : (<>
-            <SelectField aria-label="Preview as" className="w-full" value={String(person.id)} onValueChange={setWho} options={options.map((e) => ({ value: String(e.id), label: `${e.name} (${e.category})` }))} />
+            <PersonPicker label="Preview as" people={getting} value={person} onChange={setWho} />
             <div className="overflow-hidden rounded-xl border">
               <div className="space-y-0.5 border-b bg-muted/50 px-4 py-3 text-sm">
                 <p className="text-muted-foreground">From: LifePointe Yaba{from && ` <${from}>`}</p>
