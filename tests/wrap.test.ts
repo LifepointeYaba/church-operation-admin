@@ -102,30 +102,31 @@ describe("findTwins", () => {
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     return Array.from({ length: n }, (_, i) => { const often = rnd(); return p(i + 1, `11${weeks(() => rnd() < often, 50)}`) })
   }
-  it("pairs exact matches and counts Sundays both came or both missed", () => {
-    const t = findTwins([p(1, "110000"), p(2, "110000", "ADA"), p(3, "111000"), p(4, "111100"), p(5, "111110")])
+  it("pairs exact matches first and counts Sundays both came or both missed", () => {
+    const t = findTwins([p(1, "110000"), p(2, "110000", "ADA"), p(3, "111000"), p(4, "111100")])
     expect(t.get(1)).toEqual({ first: "Ada", same: 6 })
     expect(t.get(2)).toEqual({ first: "P1", same: 6 })
-    expect([3, 4, 5].map((i) => idOf(t, i)).sort()).toEqual([3, 4, 5])
-    expect([3, 4, 5].every((i) => idOf(t, idOf(t, i)) !== i)).toBe(true)
+    expect(t.get(3)).toEqual({ first: "P4", same: 5 })
+    expect(t.get(4)).toEqual({ first: "P3", same: 5 })
   })
-  it("gives everyone a different twin, odd or even, with only exact matches having each other", () => {
-    for (const n of [3, 4, 5, 60, 81]) {
+  it("gives everyone a different twin who has them back, with one circle of three if the number is odd", () => {
+    for (const n of [2, 3, 4, 5, 60, 81]) {
       const people = [...crowd(n, n), p(901, weeks((i) => i < 9)), p(902, weeks((i) => i < 9))]
       const all = findTwins(people)
       expect(all.size).toBe(n + 2)
       expect(new Set([...all.values()].map((t) => t.first)).size).toBe(n + 2)
-      for (const [id, t] of all) {
-        const twin = idOf(all, id)
-        expect(twin).not.toBe(id)
-        expect(idOf(all, twin) === id).toBe(t.same === 52)
-      }
+      const oneWay = [...all.keys()].filter((id) => idOf(all, idOf(all, id)) !== id)
+      expect([...all.keys()].some((id) => idOf(all, id) === id)).toBe(false)
+      expect(oneWay.length).toBe(n % 2 ? 3 : 0)
+      expect(idOf(all, 901)).toBe(902)
+      expect(idOf(all, 902)).toBe(901)
       expect(new Map([...findTwins([...people].reverse())].sort(([a], [b]) => a - b))).toEqual(all)
     }
   })
-  it("copes when only one or two people are left for a chain", () => {
-    expect(findTwins([p(1, "1100"), p(2, "1100"), p(3, "1110")]).get(3)?.same).toBe(3)
-    expect(findTwins([p(1, "1100"), p(2, "1110")]).get(1)).toEqual({ first: "P2", same: 3 })
+  it("uses an exact pair for the circle of three only when there is no other", () => {
+    const t = findTwins([p(1, "1100"), p(2, "1100"), p(3, "1110")])
+    expect([1, 2, 3].map((i) => idOf(t, i)).sort()).toEqual([1, 2, 3])
+    expect([1, 2, 3].some((i) => idOf(t, i) === i)).toBe(false)
   })
   it("never uses or matches people who came once", () => {
     const t = findTwins([p(1, "1100"), p(2, "1000"), p(3, "0011")])
@@ -134,7 +135,7 @@ describe("findTwins", () => {
     expect(findTwins([p(1, "1100"), p(2, "1000")]).size).toBe(0)
   })
   it("avoids a twin with the same first name", () => {
-    const t = findTwins([p(1, "111000", "Tolu"), p(2, "111100", "tolu"), p(3, "111110", "Ada"), p(4, "011110", "Bola"), p(5, "011111", "Ife")])
+    const t = findTwins([p(1, "111000", "Tolu"), p(2, "111100", "tolu"), p(3, "111110", "Ada"), p(4, "011110", "Bola")])
     expect(t.get(1)?.first).not.toBe("Tolu")
     expect(t.get(2)?.first).not.toBe("Tolu")
   })

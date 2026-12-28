@@ -166,10 +166,10 @@ function servingMessage(teams: string[], messages: TeamMessages) {
 export type Twin = { first: string; same: number }
 
 /**
- * Gives everyone who came at least twice a twin, by id, and never gives the same person out twice.
- * People whose Sundays are exactly the same are paired and have each other. Everyone else is in a chain
- * (Ada has Tolu, Tolu has Bola, Bola has Ada), arranged so the matches are as close as possible.
- * The same people always give the same twins, in any order.
+ * Puts everyone who came at least twice in pairs, by id: twins have each other, and nobody is given out twice.
+ * Exact matches are paired first, then the closest pair left, and so on; then partners are swapped wherever
+ * that helps, so the last people paired don't get poor matches. With an odd number, the last one joins a pair
+ * to make a circle of three. The same people always give the same twins, in any order.
  */
 export function findTwins(people: { id: number; firstName: string; weeks: string }[]): Map<number, Twin> {
   const pool = people.map((p) => ({ id: p.id, first: displayFirstName(p.firstName), came: [...p.weeks].map((c) => c === "1") }))
@@ -186,34 +186,33 @@ export function findTwins(people: { id: number; firstName: string; weeks: string
     const namesake = pool[a].first.toLowerCase() === pool[b].first.toLowerCase()
     score[a][b] = score[b][a] = together / 100 - (x.length - matched) ** 2 - (together ? 0 : 10_000) - (namesake ? 1_000 : 0)
   }
-  const closest = (a: number, from: number[]) => from.reduce((best, b) => (b !== a && (best < 0 || score[a][b] > score[a][best]) ? b : best), -1)
-
   const twin = new Array<number>(n).fill(-1)
-  for (let a = 0; a < n; a++) for (let b = a + 1; b < n && twin[a] < 0; b++) {
-    if (twin[b] < 0 && same[a][b] === pool[a].came.length) { twin[a] = b; twin[b] = a }
+  const pair = (a: number, b: number) => { twin[a] = b; twin[b] = a }
+  const exact = (a: number, b: number) => same[a][b] === pool[a].came.length
+  const pairs = pool.flatMap((_, a) => pool.slice(a + 1).map((_, k) => [a, a + 1 + k] as const))
+    .sort(([a, b], [c, d]) => Number(exact(c, d)) - Number(exact(a, b)) || score[c][d] - score[a][b])
+  for (const [a, b] of pairs) if (twin[a] < 0 && twin[b] < 0) pair(a, b)
+
+  const fixed = (a: number) => twin[a] < 0 || exact(a, twin[a])
+  for (let round = 0, better = true; better && round < 50; round++) {
+    better = false
+    for (let a = 0; a < n; a++) for (let c = a + 1; c < n; c++) {
+      if (fixed(a) || fixed(c) || twin[a] === c) continue
+      const b = twin[a], d = twin[c]
+      const one = score[a][c] + score[b][d], two = score[a][d] + score[b][c]
+      if (Math.max(one, two) <= score[a][b] + score[c][d] + 1e-6) continue
+      if (one >= two) { pair(a, c); pair(b, d) } else { pair(a, d); pair(b, c) }
+      better = true
+    }
   }
 
-  // One big circle through everyone else, each time stepping to the closest person still free.
-  const rest = pool.map((_, a) => a).filter((a) => twin[a] < 0)
-  if (rest.length === 1) twin[rest[0]] = closest(rest[0], pool.map((_, b) => b)) // nobody left to share a chain with
-  else if (rest.length) {
-    const free = rest.slice(1)
-    let at = rest[0]
-    while (free.length) { const next = closest(at, free); twin[at] = next; free.splice(free.indexOf(next), 1); at = next }
-    twin[at] = rest[0]
-  }
-  // Then two people trade twins wherever that helps, unless it would leave someone with themselves or make a pair.
-  const chained = (a: number, b: number) => a !== b && twin[b] !== a
-  for (let round = 0, better = rest.length > 2; better && round < 50; round++) {
-    better = false
-    for (const a of rest) for (const c of rest) {
-      const b = twin[a], d = twin[c]
-      if (c <= a || score[a][d] + score[c][b] <= score[a][b] + score[c][d] + 1e-6) continue
-      twin[a] = d
-      twin[c] = b
-      if (chained(a, d) && chained(c, b)) better = true
-      else { twin[a] = b; twin[c] = d }
-    }
+  const last = twin.indexOf(-1)
+  if (last >= 0 && n > 2) {
+    // The pair that suits them best, breaking up an exact one only if there is no other.
+    const cost = (a: number) => score[a][twin[a]] - score[a][last] - score[last][twin[a]] + (exact(a, twin[a]) ? 1e6 : 0)
+    const a = pool.map((_, x) => x).filter((x) => x !== last).reduce((best, x) => (cost(x) < cost(best) ? x : best))
+    twin[last] = twin[a]
+    twin[a] = last
   }
   return new Map(pool.flatMap((p, a) => (twin[a] < 0 ? [] : [[p.id, { first: pool[twin[a]].first, same: same[a][twin[a]] }] as const])))
 }
