@@ -5,8 +5,8 @@ import { prisma } from "./db"
 import { isoDate, todayLagos } from "./dates"
 import { classifySendError, openMailer, type Mail } from "./email"
 import {
-  buildWrap, getsWrap, CATEGORY_KEYS, CATEGORY_RULES, DEFAULT_CATEGORIES, TEAM_MESSAGE_MAX, defaultTemplate, MIN_VISITS, renderEmail,
-  type CategoryKey, type TeamMessages, type WrapCategory, type WrapData,
+  buildWrap, getsWrap, findTwins, limitForDay, orderCategories, readCategories, CATEGORY_RULES, CATEGORY_TYPES, DEFAULT_CATEGORIES, MAX_A_DAY, TEAM_MESSAGE_MAX, defaultTemplate, MIN_VISITS, renderEmail,
+  type CategoryType, type TeamMessages, type Twin, type WrapCategory, type WrapData,
 } from "./wrap-shared"
 
 /** Test links stop working after this long. */
@@ -34,12 +34,7 @@ export function defaultWrapYear(years: number[], today = todayLagos()) {
 }
 
 export type Campaign = Omit<WrapCampaign, "categories" | "teamMessages"> & { categories: WrapCategory[]; teamMessages: TeamMessages }
-const typed = (c: WrapCampaign): Campaign => ({ ...c, categories: mergeCategories(c.categories), teamMessages: (c.teamMessages ?? {}) as TeamMessages })
-
-function mergeCategories(saved: Prisma.JsonValue): WrapCategory[] {
-  const list = Array.isArray(saved) ? (saved as unknown as WrapCategory[]) : []
-  return DEFAULT_CATEGORIES.map((d) => ({ ...d, ...list.find((x) => x.key === d.key) }))
-}
+const typed = (c: WrapCampaign): Campaign => ({ ...c, categories: readCategories(c.categories), teamMessages: (c.teamMessages ?? {}) as TeamMessages, dayLimits: c.dayLimits ?? [] })
 
 /** The year's campaign, created with the standard template the first time. */
 export async function getCampaign(year: number): Promise<Campaign> {
@@ -61,26 +56,37 @@ export const templateInput = z.object({
 })
 
 export const categoriesInput = z.array(z.object({
-  key: z.enum(CATEGORY_KEYS),
+  key: z.string().min(1).max(60),
+  type: z.enum(CATEGORY_TYPES),
   name: z.string().trim().min(1, "Every category needs a name").max(30, "Keep category names under 30 characters"),
   message: z.string().trim().max(160, "Keep category messages under 160 characters"),
-  limit: z.coerce.number().int().min(1, "Limits must be 1 or more"),
+  limit: z.number().int("Use whole numbers for the limits").min(1, "Limits must be 1 or more"),
   send: z.boolean(),
-})).length(CATEGORY_KEYS.length).superRefine((cats, ctx) => {
+})).max(30, "That’s a lot of categories. Keep it to 30 or fewer.").superRefine((cats, ctx) => {
+  const fail = (message: string) => ctx.addIssue({ code: "custom", message })
+  const names = new Set<string>(), percents = new Set<number>()
   for (const c of cats) {
-    const max = CATEGORY_RULES[c.key as CategoryKey].max
-    if (max && c.limit > max) ctx.addIssue({ code: "custom", message: `The limit for ${c.name} can’t be more than ${max}` })
+    const max = CATEGORY_RULES[c.type].max
+    if (max && c.limit > max) fail(`The limit for ${c.name} can’t be more than ${max}`)
+    if (names.has(c.name.toLowerCase())) fail(`Two categories are called ${c.name}. Give each one its own name.`)
+    names.add(c.name.toLowerCase())
+    if (c.type === "percent" && percents.has(c.limit)) fail(`Two categories use ${c.limit}%. Give each one its own percentage.`)
+    if (c.type === "percent") percents.add(c.limit)
   }
-  const by = Object.fromEntries(cats.map((c) => [c.key, c]))
-  if (!(by.pillar?.limit > by.steady?.limit && by.steady?.limit > by.homegrown?.limit)) {
-    ctx.addIssue({ code: "custom", message: `The Sunday percentages must go down: ${by.pillar?.name}, then ${by.steady?.name}, then ${by.homegrown?.name}` })
+  const count = (t: CategoryType) => cats.filter((c) => c.type === t).length
+  if (count("rest") !== 1 || count("guest") !== 1 || count("new") > 1 || count("comeback") > 1 || new Set(cats.map((c) => c.key)).size !== cats.length) {
+    fail("The categories are out of date. Reload the page and try again.")
   }
-})
+}).transform(orderCategories)
 
 export const teamMessagesInput = z.record(
   z.string().min(1).max(200),
   z.string().trim().max(TEAM_MESSAGE_MAX, `Keep team messages under ${TEAM_MESSAGE_MAX} characters`),
 ).transform((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v)))
+
+const dayLimit = z.number({ error: "Enter a number for each day" }).int("Use whole numbers").min(1, "Send at least 1 a day")
+  .max(MAX_A_DAY, `Gmail allows 500 a day. Keep each day at ${MAX_A_DAY} or less.`)
+export const dayLimitsInput = z.array(dayLimit).min(1, "Enter a number for each day").max(400)
 
 /** Only while not approved: once approved, everyone must get the same email and rules. */
 export async function saveDraft(year: number, data: Prisma.WrapCampaignUpdateManyMutationInput) {
@@ -102,6 +108,7 @@ export type WrapPerson = {
   cameBefore: boolean
   weeks: string
   optedOut: boolean
+  twin: Twin | null
 }
 
 /** Everyone who came at least once in the year, with one mark per recorded Sunday. */
@@ -122,17 +129,16 @@ export async function wrapPeople(year: number, db: Prisma.TransactionClient = pr
     FROM members m JOIN attendance a ON a.member_id = m.id
     WHERE m.deleted_at IS NULL AND a.service_id IN (${Prisma.join(services.map((s) => s.id))})
     GROUP BY m.id ORDER BY COUNT(*) DESC, m.first_name, m.last_name, m.id`
-  return {
-    sundays: services.map((s) => isoDate(s.date)),
-    people: rows.map((r) => {
+  const people = rows.map((r) => {
       const weeks = Array<string>(services.length).fill("0")
       for (const id of r.services) weeks[index.get(id)!] = "1"
       return {
         id: r.id, firstName: r.first_name, name: `${r.first_name} ${r.last_name}`.trim(), email: r.email?.trim() || null, phone: r.phone,
         status: r.status, teams: r.teams, cameBefore: r.came_before, weeks: weeks.join(""), optedOut: r.opted_out,
       }
-    }),
-  }
+  })
+  const twins = findTwins(people)
+  return { sundays: services.map((s) => isoDate(s.date)), people: people.map((p) => ({ ...p, twin: twins.get(p.id) ?? null })) }
 }
 
 export const monthsOf = (sundays: string[]) => sundays.map((d) => Number(d.slice(5, 7)) - 1)
@@ -223,12 +229,22 @@ export const lagosDayStart = () => new Date(todayLagos().getTime() - 60 * 60 * 1
 const READY = Prisma.sql`r.status = 'waiting' AND r.whatsapp_at IS NULL AND m.deleted_at IS NULL AND m.email_opt_out_at IS NULL
   AND trim(m.email) ~* '^[^@[:space:],;]+@[^@[:space:],;]+[.][a-z]{2,}$'`
 
-export async function sendingState(campaignId: number, batchSize: number) {
-  const [attempted, [{ n }]] = await Promise.all([
+/** Which sending day today is: days with no sending don't count, so a skipped day never loses a step of the plan. */
+async function sendingDay(campaignId: number, db: Prisma.TransactionClient = prisma) {
+  const [{ n }] = await db.$queryRaw<{ n: number }[]>`
+    SELECT COUNT(DISTINCT (attempted_at + interval '1 hour')::date)::int AS n FROM wrap_recipients
+    WHERE campaign_id = ${campaignId} AND (attempted_at + interval '1 hour')::date < ${todayLagos()}::date`
+  return n + 1
+}
+
+export async function sendingState(c: Pick<Campaign, "id" | "batchSize" | "dayLimits">) {
+  const campaignId = c.id
+  const [day, attempted, [{ n }]] = await Promise.all([
+    sendingDay(campaignId),
     prisma.wrapRecipient.count({ where: { campaignId, attemptedAt: { gte: lagosDayStart() } } }),
     prisma.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM wrap_recipients r JOIN members m ON m.id = r.member_id WHERE r.campaign_id = ${campaignId} AND ${READY}`,
   ])
-  return { attemptedToday: attempted, ready: n, canSendNow: Math.min(n, Math.max(0, batchSize - attempted)) }
+  return { day, attemptedToday: attempted, ready: n, canSendNow: Math.min(n, Math.max(0, limitForDay(c.dayLimits, c.batchSize, day) - attempted)) }
 }
 
 /** Emails cut off mid-send become "check": they are never resent automatically. */
@@ -245,10 +261,10 @@ export async function releaseStuck(campaignId: number) {
  */
 export async function claimNext(campaignId: number) {
   return prisma.$transaction(async (tx) => {
-    const [c] = await tx.$queryRaw<{ batch_size: number }[]>`SELECT batch_size FROM wrap_campaigns WHERE id = ${campaignId} AND approved_at IS NOT NULL FOR UPDATE`
+    const [c] = await tx.$queryRaw<{ batch_size: number; day_limits: number[] | null }[]>`SELECT batch_size, day_limits FROM wrap_campaigns WHERE id = ${campaignId} AND approved_at IS NOT NULL FOR UPDATE`
     if (!c) return null
     const today = await tx.wrapRecipient.count({ where: { campaignId, attemptedAt: { gte: lagosDayStart() } } })
-    if (today >= c.batch_size) return null
+    if (today >= limitForDay(c.day_limits ?? [], c.batch_size, await sendingDay(campaignId, tx))) return null
     const [next] = await tx.$queryRaw<{ id: number; email: string }[]>`
       SELECT r.id, trim(m.email) AS email FROM wrap_recipients r JOIN members m ON m.id = r.member_id
       WHERE r.campaign_id = ${campaignId} AND ${READY} ORDER BY r.id LIMIT 1`
@@ -301,7 +317,7 @@ export async function sendStep(year: number, base: string, budgetMs = 8_000): Pr
   } finally {
     mailer.close()
   }
-  return { ...step, left: (await sendingState(c.id, c.batchSize)).canSendNow, stopped }
+  return { ...step, left: (await sendingState(await getCampaign(year))).canSendNow, stopped }
 }
 
 /** Put failed emails back in the queue (all of them, or one). */

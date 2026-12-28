@@ -70,13 +70,20 @@ function slidesFor(w: WrapData): Slide[] {
       <div className={css.big}>Sundays in a row</div>
       <div className={css.run} aria-hidden>{Array.from({ length: w.best }, (_, i) => <span key={i} style={delay(i)} />)}</div>
     </> },
-    { key: "month", tone: "orange", body: <>
-      <p>Your month was</p>
-      <div className={cn(css.big, css.huge)}>
-        <span className="sr-only">{MONTHS[w.topMonth]}</span>
-        <span aria-hidden>{[...MONTHS[w.topMonth]].map((c, i) => <span key={i} className={css.letter} style={delay(i)}>{c}</span>)}</span>
+    !!w.twin && { key: "twin", tone: "orange", body: <>
+      <p>Your church twin is</p>
+      <div className={cn(css.big, w.twin.first.length < 14 && css.huge)}>
+        <span className="sr-only">{w.twin.first}</span>
+        {/* Letters stay grouped by word, so a long name breaks at its spaces. */}
+        <span aria-hidden>{w.twin.first.split(/\s+/).map((word, n, all) => (
+          <span key={n}><span className={css.word}>{[...word].map((c, i) => <span key={i} className={css.letter} style={delay(i + n * 4)}>{c}</span>)}</span>{n < all.length - 1 && " "}</span>
+        ))}</span>
       </div>
-      <p>We saw you {w.topMonthVisits} {w.topMonthVisits === 1 ? "time" : "times"}.</p>
+      {/* The gold ones come first, not in date order, so this never shows which Sundays the twin missed. */}
+      <div className={css.match} aria-hidden>{Array.from({ length: w.weeks.length }, (_, i) => <span key={i} style={delay(i)} className={cn(i < w.twin!.same && css.matchOn)} />)}</div>
+      <p>{w.twin.same === w.weeks.length
+        ? `You matched on all ${w.weeks.length} Sundays. You came on exactly the same days.`
+        : `You matched on ${w.twin.same} of ${w.weeks.length} Sundays: you both came, or you both missed.`}</p>
     </> },
     { key: "serving", tone: "sun", body: w.serving
       ? <><p>And you served with</p><div className={cn(css.big, w.serving.length < 28 && css.huge)}>{w.serving}</div><p>{w.servingMessage ?? "Sunday happens because of people like you."}</p></>
@@ -94,7 +101,7 @@ function slidesFor(w: WrapData): Slide[] {
         <dl className={css.facts}>
           <div><dt>Sundays</dt><dd>{w.visits}</dd></div>
           {w.best >= 3 && <div><dt>Streak</dt><dd>{w.best}</dd></div>}
-          <div><dt>Best month</dt><dd>{MONTHS[w.topMonth].slice(0, 3)}</dd></div>
+          {w.twin && <div><dt>Twin match</dt><dd>{w.twin.same} of {w.weeks.length}</dd></div>}
           <div><dt>My title</dt><dd>{w.category}</dd></div>
         </dl>
       </div>

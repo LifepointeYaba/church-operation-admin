@@ -28,7 +28,7 @@ export default async function YearWrapPage({ searchParams }: { searchParams: Pro
       where: { campaignId: campaign.id },
       include: { member: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, status: true, emailOptOutAt: true, deletedAt: true } } },
     }),
-    sendingState(campaign.id, campaign.batchSize),
+    sendingState(campaign),
     baseUrl(),
     prisma.$queryRaw<{ day: string; sent: number }[]>`
       SELECT to_char(sent_at + interval '1 hour', 'YYYY-MM-DD') AS day, COUNT(*)::int AS sent FROM wrap_recipients
@@ -59,7 +59,7 @@ export default async function YearWrapPage({ searchParams }: { searchParams: Pro
     const m = r.member
     rows.push(toRow({
       id: m.id, firstName: m.firstName, name: `${m.firstName} ${m.lastName}`.trim(), email: m.email, phone: m.phone, status: m.status,
-      teams: [], cameBefore: (r.data as WrapData).cameBefore, weeks: (r.data as WrapData).weeks, optedOut: !!m.emailOptOutAt,
+      teams: [], cameBefore: (r.data as WrapData).cameBefore, weeks: (r.data as WrapData).weeks, optedOut: !!m.emailOptOutAt, twin: null,
     }, r))
   }
 
@@ -77,7 +77,7 @@ export default async function YearWrapPage({ searchParams }: { searchParams: Pro
         people={rows}
         campaign={{
           subject: campaign.subject, body: campaign.body, whatsapp: campaign.whatsapp, categories: campaign.categories, teamMessages: campaign.teamMessages,
-          batchSize: campaign.batchSize, approved: !!campaign.approvedAt, tested: isTested(campaign),
+          batchSize: campaign.batchSize, dayLimits: campaign.dayLimits, approved: !!campaign.approvedAt, tested: isTested(campaign),
         }}
         sending={{ ...sending, daily }}
         mail={{ ready: emailConfigured(), from: senderAddress(), localLinks: isLocalUrl(base) }}

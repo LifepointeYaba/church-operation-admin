@@ -340,6 +340,8 @@ model WrapCampaign {
   /// Words for each team, by team name. A team not listed uses the standard words.
   teamMessages Json      @default("{}") @map("team_messages")
   batchSize    Int       @default(100) @map("batch_size")
+  /// Emails allowed on each sending day, first day first. Later days repeat the last one; empty means `batchSize` every day.
+  dayLimits    Int[]     @default([]) @map("day_limits")
   /// Hash of the email that was last tested; the wrap can only be approved while it matches.
   testedHash   String?   @map("tested_hash")
   /// Set on approval: numbers, categories and the email are frozen from then on.

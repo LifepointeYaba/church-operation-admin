@@ -9,7 +9,7 @@ import { baseUrl, isLocalUrl } from "@/lib/base-url"
 import { emailConfigured } from "@/lib/email"
 import { looksLikeEmail } from "@/lib/wrap-shared"
 import {
-  approveCampaign, categoriesInput, resolveCheck, retryFailed, saveDraft, sendStep, sendTest, setWhatsappSent, teamMessagesInput, templateInput, unapproveCampaign,
+  approveCampaign, categoriesInput, dayLimitsInput, resolveCheck, retryFailed, saveDraft, sendStep, sendTest, setWhatsappSent, teamMessagesInput, templateInput, unapproveCampaign,
 } from "@/lib/wrap"
 
 const NOT_SET_UP = "Email isn’t set up yet. Add GMAIL_USER and GMAIL_APP_PASSWORD first."
@@ -51,11 +51,12 @@ export async function saveTeamMessagesAction(year: number, input: unknown) {
   })
 }
 
-export async function saveBatchSizeAction(year: number, size: number) {
+/** Can be changed at any time, even while sending is under way. */
+export async function saveDayLimitsAction(year: number, input: unknown) {
   return act(async () => {
-    const batchSize = z.number({ error: "Enter a number" }).int().min(1, "Send at least 1 a day").max(400, "Gmail allows 500 a day. Keep this at 400 or less.").parse(size)
-    await prisma.wrapCampaign.update({ where: { year: yearInput.parse(year) }, data: { batchSize } })
-    await audit("year_wrap_batch_size", "year_wrap", year, null, { batchSize })
+    const dayLimits = dayLimitsInput.parse(input)
+    await prisma.wrapCampaign.update({ where: { year: yearInput.parse(year) }, data: { dayLimits } })
+    await audit("year_wrap_day_limits", "year_wrap", year, null, { dayLimits })
   })
 }
 

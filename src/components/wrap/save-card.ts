@@ -1,4 +1,4 @@
-import { MONTHS, type WrapData } from "@/lib/wrap-shared"
+import type { WrapData } from "@/lib/wrap-shared"
 
 const W = 1080, H = 1920
 
@@ -41,7 +41,7 @@ export async function drawWrapCard(w: WrapData): Promise<Blob> {
   line(`${w.first}’s ${w.year}`, 170, 810, 100, display, "#c2410c", 740)
   const facts: [string, string][] = [
     ["Sundays", String(w.visits)], ...(w.best >= 3 ? [["Streak", String(w.best)] as [string, string]] : []),
-    ["Best month", MONTHS[w.topMonth]], ["My title", w.category],
+    ...(w.twin ? [["Twin match", `${w.twin.same} of ${w.weeks.length}`] as [string, string]] : []), ["My title", w.category],
   ]
   facts.forEach(([label, value], i) => {
     const x = 170 + (i % 2) * 390, y = 950 + Math.floor(i / 2) * 220

@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useConfirm } from "@/components/confirm-dialog"
 import { useActionMutation } from "@/hooks/use-action-mutation"
-import { formatDate } from "@/lib/dates"
-import { approveAction, retryFailedAction, saveBatchSizeAction, sendStepAction, sendTestAction, unapproveAction } from "./actions"
+import { approveAction, retryFailedAction, sendStepAction, sendTestAction, unapproveAction } from "./actions"
+import { DayPlan, useDayPlan } from "./day-plan"
 import { stateOf } from "./people-tab"
 import { PersonPicker } from "./person-picker"
 import type { CampaignView, Entry, MailView, SendingView } from "./year-wrap-client"
@@ -25,7 +25,7 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
   const router = useRouter()
   const [to, setTo] = useState(myEmail)
   const [who, setWho] = useState<number | null>(null)
-  const [size, setSize] = useState(String(campaign.batchSize))
+  const plan = useDayPlan(year, campaign, sending, campaign.approved ? sending.ready : byEmail)
   const example = getting.find((e) => e.id === who) ?? getting[0]
 
   const test = useActionMutation((v: { id: number; to: string }) => sendTestAction(year, v.id, v.to), {
@@ -33,7 +33,6 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
   })
   const approve = useActionMutation(() => approveAction(year), { success: (r) => ({ title: "Wrap approved", description: `${plural(r.people, "person", "people")} will get one.` }) })
   const unapprove = useActionMutation(() => unapproveAction(year), { success: "You can edit the wrap again" })
-  const saveSize = useActionMutation((n: number) => saveBatchSizeAction(year, n), { success: "Batch size saved" })
   const retry = useActionMutation(() => retryFailedAction(year), { success: (r) => `${plural(r.count, "person", "people")} back in the queue` })
 
   /* Each call sends for a few seconds, so progress shows and closing the page only pauses things. */
@@ -80,19 +79,6 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
   const states = entries.map(stateOf)
   const count = (s: string) => states.filter((x) => x === s).length
   const failed = count("failed"), check = count("check")
-  const batch = campaign.batchSize
-  const days: { label: string; n: number; done?: boolean }[] = sending.daily.map((d) => ({ label: formatDate(d.day), n: d.sent, done: true }))
-  if (campaign.approved ? sending.ready : byEmail) {
-    let left = campaign.approved ? sending.ready : byEmail
-    if (campaign.approved && sending.canSendNow) { days.push({ label: "Today", n: sending.canSendNow }); left -= sending.canSendNow }
-    for (let i = 1; left > 0; i++) { const n = Math.min(batch, left); days.push({ label: campaign.approved ? (i === 1 ? "Tomorrow" : `In ${i} days`) : `Day ${i}`, n }); left -= n }
-  }
-
-  // A small batch size can mean weeks of sending: list what's done and the next few days, and sum up the rest.
-  const doneDays = sending.daily.length
-  const listed = days.slice(0, doneDays + 5)
-  const later = days.slice(doneDays + 5)
-
   return (
     <div className="space-y-4">
       <Card>
@@ -141,26 +127,7 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
           <CardDescription>One batch a day{mail.from && ` from ${mail.from}`}. Anyone already sent to is always skipped.</CardDescription>
         </CardHeader>
         <CardContent><div className="space-y-4">
-          <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); saveSize.mutate(Number(size)) }}>
-            <div className="space-y-1.5"><Label htmlFor="batch">Emails a day</Label><Input id="batch" type="number" min={1} max={400} required className="w-28" value={size} disabled={!!progress} onChange={(e) => setSize(e.target.value)} /></div>
-            {Number(size) !== batch && <Button variant="outline" loading={saveSize.isPending}>Save</Button>}
-          </form>
-
-          {days.length > 0 && (
-            <ul className="divide-y rounded-lg border text-sm">
-              {listed.map((d, i) => (
-                <li key={i} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                  <span className="font-medium">{d.label}</span>
-                  <span className={d.done ? "text-status-good" : "text-muted-foreground"}>{d.done ? `${d.n} sent` : plural(d.n, "email")}</span>
-                </li>
-              ))}
-              {later.length > 0 && (
-                <li className="flex items-center justify-between gap-3 px-3 py-2.5 text-muted-foreground">
-                  <span>{plural(later.length, "more day")}</span><span>{plural(later.reduce((n, d) => n + d.n, 0), "email")}</span>
-                </li>
-              )}
-            </ul>
-          )}
+          <DayPlan plan={plan} campaign={campaign} sending={sending} disabled={!!progress} />
 
           {progress ? (
             <div className="space-y-2">
@@ -173,8 +140,9 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
               </div>
             </div>
           ) : (
-            <Button disabled={!campaign.approved || !mail.ready || mail.localLinks || !sending.canSendNow} onClick={send}><Send className="size-4" /> {sending.canSendNow ? `Send ${sending.canSendNow} now` : "Send"}</Button>
+            <Button disabled={!campaign.approved || !mail.ready || mail.localLinks || !sending.canSendNow || plan.changed} onClick={send}><Send className="size-4" /> {sending.canSendNow ? `Send ${sending.canSendNow} now` : "Send"}</Button>
           )}
+          {plan.changed && campaign.approved && <p className="text-sm text-muted-foreground">Save or undo your changes to the daily plan before sending.</p>}
           {result && <Alert><AlertDescription role="status">{result}</AlertDescription></Alert>}
           {!progress && campaign.approved && !sending.canSendNow && (
             <p className="text-sm text-muted-foreground">{sending.ready ? "Today’s batch is done. The next one opens tomorrow." : "Everyone with an email address has been sent theirs."}</p>

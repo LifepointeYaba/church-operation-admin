@@ -16,6 +16,10 @@
 .year > div { display: grid; gap: 4px; justify-items: center; font-size: 13px; font-weight: 700; }
 .dot { width: 100%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #ffffff88; }
 .dotOn { background: #f5b83d; box-shadow: none; }
+.word { display: inline-block; }
+.match { display: grid; grid-template-columns: repeat(13, 1fr); gap: 6px; }
+.match span { aspect-ratio: 1; border-radius: 100% 0; background: #fff6; }
+.match .matchOn { background: #f5b83d; }
 .run { display: flex; flex-wrap: wrap; gap: 7px; }
 .run span { width: 18px; height: 18px; border-radius: 100% 0; background: #c2410c; }
 
@@ -61,6 +65,7 @@
   .enter > :nth-child(5) { animation-delay: 0.8s; }
   .enter .dotOn { animation: pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; animation-delay: calc(0.5s + var(--d) * 35ms); }
   .enter .run span { animation: pop 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both; animation-delay: calc(0.8s + var(--d) * 90ms); }
+  .enter .match span { animation: pop 0.4s cubic-bezier(0.3, 1.8, 0.5, 1) both; animation-delay: calc(0.6s + var(--d) * 18ms); }
   .enter .letter { display: inline-block; animation: letter 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both; animation-delay: calc(0.35s + var(--d) * 60ms); }
   .enter > .badge.badge { animation: flip 0.9s cubic-bezier(0.2, 1.2, 0.4, 1) 0.45s both; }
 }

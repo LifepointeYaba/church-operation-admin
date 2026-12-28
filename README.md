@@ -45,7 +45,7 @@ npm run dev
 
 ## Year wrap
 
-**Year wrap** (Admin and Super Admin) builds each member's look back at the year from attendance: preview people, edit categories, team words and the message, send yourself a test, approve, then send one batch a day.
+**Year wrap** (Admin and Super Admin) builds each member's look back at the year from attendance: preview people, edit categories, team words and the message, send yourself a test, approve, then send one batch a day, with a number you choose for each day.
 
 - People who came once get no wrap. Approving freezes the numbers and creates one private link per person (`/wrapped/<token>`).
 - Each person is reserved in the database before their email goes out, so nobody is emailed twice. An email whose fate is unknown becomes **Check** and is never resent automatically.

@@ -5,7 +5,7 @@ import { Ban, Gift, Mail, MessageCircle } from "lucide-react"
 import { StatCard } from "@/components/common"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { buildWrap, categoryFor, getsWrap, sameTeamMessages, wrapStats, type TeamMessages, type WrapCategory, type WrapData } from "@/lib/wrap-shared"
+import { buildWrap, categoryFor, getsWrap, sameCategories, sameTeamMessages, wrapStats, type TeamMessages, type Twin, type WrapCategory, type WrapData } from "@/lib/wrap-shared"
 import { CategoriesTab } from "./categories-tab"
 import { EmailTab } from "./email-tab"
 import { PeopleTab } from "./people-tab"
@@ -23,6 +23,7 @@ export type PersonRow = {
   cameBefore: boolean
   weeks: string
   optedOut: boolean
+  twin: Twin | null
   hasEmail: boolean
   /** Set once the wrap is approved. */
   recipient: null | {
@@ -35,9 +36,9 @@ export type PersonRow = {
 export type Entry = PersonRow & { visits: number; category: string; gets: boolean; data: WrapData }
 
 export type CampaignView = {
-  subject: string; body: string; whatsapp: string; categories: WrapCategory[]; teamMessages: TeamMessages; batchSize: number; approved: boolean; tested: boolean
+  subject: string; body: string; whatsapp: string; categories: WrapCategory[]; teamMessages: TeamMessages; batchSize: number; dayLimits: number[]; approved: boolean; tested: boolean
 }
-export type SendingView = { attemptedToday: number; ready: number; canSendNow: number; daily: { day: string; sent: number }[] }
+export type SendingView = { day: number; attemptedToday: number; ready: number; canSendNow: number; daily: { day: string; sent: number }[] }
 export type MailView = { ready: boolean; from: string | null; localLinks: boolean }
 
 export function YearWrapClient({ year, months, people, campaign, sending, mail, myEmail }: {
@@ -85,7 +86,7 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
         </TabsList></div>
         <TabsContent value="people"><PeopleTab entries={entries} categories={categories} approved={campaign.approved} /></TabsContent>
         <TabsContent value="categories" forceMount className="data-[state=inactive]:hidden">
-          <CategoriesTab year={year} saved={campaign.categories} draft={draft} setDraft={setDraft} approved={campaign.approved} entries={entries} />
+          <CategoriesTab year={year} saved={campaign.categories} draft={draft} setDraft={setDraft} approved={campaign.approved} entries={entries} sundays={months.length} />
         </TabsContent>
         <TabsContent value="teams" forceMount className="data-[state=inactive]:hidden">
           <TeamsTab year={year} saved={campaign.teamMessages} draft={teamDraft} setDraft={setTeamDraft} approved={campaign.approved} entries={entries} />
@@ -95,7 +96,7 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
         </TabsContent>
         <TabsContent value="send">
           <SendTab year={year} campaign={campaign} sending={sending} mail={mail} entries={entries} getting={getting} byEmail={byEmail} myEmail={myEmail}
-            unsaved={campaign.approved ? null : JSON.stringify(draft) !== JSON.stringify(campaign.categories) ? "categories" : !sameTeamMessages(teamDraft, campaign.teamMessages) ? "team messages" : null} />
+            unsaved={campaign.approved ? null : !sameCategories(draft, campaign.categories) ? "categories" : !sameTeamMessages(teamDraft, campaign.teamMessages) ? "team messages" : null} />
         </TabsContent>
       </Tabs>
     </div>
