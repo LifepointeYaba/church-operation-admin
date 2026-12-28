@@ -18,8 +18,8 @@ import type { CampaignView, Entry, MailView, SendingView } from "./year-wrap-cli
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-export function SendTab({ year, campaign, sending, mail, entries, getting, byEmail, myEmail, unsavedCategories }: {
-  year: number; campaign: CampaignView; sending: SendingView; mail: MailView; entries: Entry[]; getting: Entry[]; byEmail: number; myEmail: string; unsavedCategories: boolean
+export function SendTab({ year, campaign, sending, mail, entries, getting, byEmail, myEmail, unsaved }: {
+  year: number; campaign: CampaignView; sending: SendingView; mail: MailView; entries: Entry[]; getting: Entry[]; byEmail: number; myEmail: string; unsaved: string | null
 }) {
   const confirm = useConfirm()
   const router = useRouter()
@@ -126,11 +126,11 @@ export function SendTab({ year, campaign, sending, mail, entries, getting, byEma
               )}
             </div>
           ) : (<>
-            <Button loading={approve.isPending} disabled={!campaign.tested || unsavedCategories} onClick={async () => {
+            <Button loading={approve.isPending} disabled={!campaign.tested || !!unsaved} onClick={async () => {
               if (await confirm({ title: `Approve the ${year} wrap?`, description: `${plural(getting.length, "person", "people")} will get one. No email goes out yet. You can go back to editing until the first one is sent.`, confirmLabel: "Approve" })) approve.mutate(undefined)
             }}>Approve for {plural(getting.length, "person", "people")}</Button>
             {!campaign.tested && <p className="text-sm text-muted-foreground">Send yourself a test of the saved email first. If you change the email, test it again.</p>}
-            {unsavedCategories && <p className="text-sm text-muted-foreground">Save or undo your category changes first.</p>}
+            {unsaved && <p className="text-sm text-muted-foreground">Save or undo your changes to the {unsaved} first.</p>}
           </>)}
         </div></CardContent>
       </Card>

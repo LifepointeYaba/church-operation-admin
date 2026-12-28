@@ -76,6 +76,55 @@ export function getsWrap(p: { weeks: string; cameBefore: boolean }, categories: 
   return s.visits >= MIN_VISITS && categoryFor(s, p.cameBefore, categories).send
 }
 
+/* ---------- Team messages ---------- */
+
+export const TEAM_MESSAGE_MAX = 120
+/** Words an admin has changed, by team name. */
+export type TeamMessages = Record<string, string>
+
+const ANY_TEAM = "Sunday happens because of people like you."
+/** Standard words, by team name in lower case without "team" at the end. */
+const TEAM_DEFAULTS: Record<string, string> = {
+  "admin": "You kept everything running behind the scenes.",
+  "ambience": "You set the atmosphere and made our space beautiful.",
+  "bloom": "You helped people grow and flourish.",
+  "carepointe": "You made sure people felt cared for.",
+  "communications": "You kept everyone in the loop.",
+  "community": "You keep the community together.",
+  "community management": "You keep the community together.",
+  "counselling": "You listened, and helped people find their way.",
+  "creative": "You brought fresh ideas and beauty to our house.",
+  "data management": "You made sure every person counted.",
+  "facility": "You kept our home ready for everyone who walked in.",
+  "financial": "You looked after what God has given us.",
+  "hospitality": "You made everyone feel at home.",
+  "lifepointe band": "You gave every song its heartbeat.",
+  "lifepointe worship": "You led us into God’s presence, song after song.",
+  "media": "You helped people see what God is doing here.",
+  "missions": "You carried God’s love beyond our walls.",
+  "nest": "You made a safe, warm place to grow.",
+  "pastoral": "You watched over us and walked with us.",
+  "prayer": "You stood in the gap and prayed for us all.",
+  "production": "You made sure everything was ready before we were.",
+  "protocol": "You kept our Sundays in order, with grace.",
+  "service experience": "You made every Sunday feel special.",
+  "teaching": "You helped us understand God’s word and live it.",
+  "ushering": "You welcomed us in and helped everyone find a seat.",
+  "welfare": "You made sure nobody in need was forgotten.",
+  "workforce management": "You looked after the people who serve.",
+}
+
+export const defaultTeamMessage = (team: string) => TEAM_DEFAULTS[team.trim().toLowerCase().replace(/\s+team$/, "")] ?? ANY_TEAM
+
+/** Ignores key order (the database doesn't keep it) and stray spaces. */
+export const sameTeamMessages = (a: TeamMessages, b: TeamMessages) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => (a[k]?.trim() ?? "") === (b[k]?.trim() ?? ""))
+
+/** One line per team, without repeats. */
+function servingMessage(teams: string[], messages: TeamMessages) {
+  return [...new Set(teams.map((t) => messages[t]?.trim() || defaultTeamMessage(t)))].join(" ") || ANY_TEAM
+}
+
 /** Everything a member's wrap shows. Holds a first name and nothing else that identifies them. */
 export type WrapData = {
   first: string
@@ -92,6 +141,8 @@ export type WrapData = {
   often: boolean
   /** Teams they serve with, or null. */
   serving: string | null
+  /** Missing on wraps made before teams had their own words. */
+  servingMessage?: string
   category: string
   message: string
 }
@@ -106,7 +157,7 @@ export function displayFirstName(raw: string) {
 
 const list = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`)
 
-export function buildWrap(p: WrapPersonInput, year: number, months: number[], categories: WrapCategory[]): WrapData {
+export function buildWrap(p: WrapPersonInput, year: number, months: number[], categories: WrapCategory[], teamMessages: TeamMessages = {}): WrapData {
   const s = wrapStats(p.weeks, p.cameBefore)
   const cat = categoryFor(s, p.cameBefore, categories)
   const perMonth = Array<number>(12).fill(0)
@@ -116,6 +167,7 @@ export function buildWrap(p: WrapPersonInput, year: number, months: number[], ca
     first: displayFirstName(p.firstName), year, months, weeks: p.weeks, visits: s.visits, best: s.best,
     topMonth: perMonth.indexOf(topMonthVisits), topMonthVisits, cameBefore: p.cameBefore, often: s.rate >= OFTEN,
     serving: p.teams.length ? list(p.teams) : p.status === "Worker" ? "the LifePointe team" : null,
+    servingMessage: servingMessage(p.teams, teamMessages),
     category: cat.name, message: cat.message,
   }
 }

@@ -5,11 +5,12 @@ import { Ban, Gift, Mail, MessageCircle } from "lucide-react"
 import { StatCard } from "@/components/common"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { buildWrap, categoryFor, getsWrap, wrapStats, type WrapCategory, type WrapData } from "@/lib/wrap-shared"
+import { buildWrap, categoryFor, getsWrap, sameTeamMessages, wrapStats, type TeamMessages, type WrapCategory, type WrapData } from "@/lib/wrap-shared"
 import { CategoriesTab } from "./categories-tab"
 import { EmailTab } from "./email-tab"
 import { PeopleTab } from "./people-tab"
 import { SendTab } from "./send-tab"
+import { TeamsTab } from "./teams-tab"
 
 export type PersonRow = {
   id: number
@@ -34,7 +35,7 @@ export type PersonRow = {
 export type Entry = PersonRow & { visits: number; category: string; gets: boolean; data: WrapData }
 
 export type CampaignView = {
-  subject: string; body: string; whatsapp: string; categories: WrapCategory[]; batchSize: number; approved: boolean; tested: boolean
+  subject: string; body: string; whatsapp: string; categories: WrapCategory[]; teamMessages: TeamMessages; batchSize: number; approved: boolean; tested: boolean
 }
 export type SendingView = { attemptedToday: number; ready: number; canSendNow: number; daily: { day: string; sent: number }[] }
 export type MailView = { ready: boolean; from: string | null; localLinks: boolean }
@@ -44,6 +45,7 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
 }) {
   // Unsaved category edits show in the list and previews straight away.
   const [draft, setDraft] = useState(campaign.categories)
+  const [teamDraft, setTeamDraft] = useState(campaign.teamMessages)
   const categories = campaign.approved ? campaign.categories : draft
 
   const entries = useMemo<Entry[]>(() => people.map((p) => {
@@ -51,9 +53,9 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
     const stats = wrapStats(p.weeks, p.cameBefore)
     return {
       ...p, visits: stats.visits, category: categoryFor(stats, p.cameBefore, categories).name,
-      gets: !campaign.approved && getsWrap(p, categories), data: buildWrap(p, year, months, categories),
+      gets: !campaign.approved && getsWrap(p, categories), data: buildWrap(p, year, months, categories, teamDraft),
     }
-  }), [people, categories, campaign.approved, year, months])
+  }), [people, categories, teamDraft, campaign.approved, year, months])
 
   const getting = entries.filter((e) => e.gets)
   const byEmail = getting.filter((e) => e.hasEmail && !e.optedOut).length
@@ -77,6 +79,7 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
         <div className="overflow-x-auto"><TabsList>
           <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
+          <TabsTrigger value="teams">Teams</TabsTrigger>
           <TabsTrigger value="email">Message</TabsTrigger>
           <TabsTrigger value="send">Test and send</TabsTrigger>
         </TabsList></div>
@@ -84,12 +87,15 @@ export function YearWrapClient({ year, months, people, campaign, sending, mail, 
         <TabsContent value="categories" forceMount className="data-[state=inactive]:hidden">
           <CategoriesTab year={year} saved={campaign.categories} draft={draft} setDraft={setDraft} approved={campaign.approved} entries={entries} />
         </TabsContent>
+        <TabsContent value="teams" forceMount className="data-[state=inactive]:hidden">
+          <TeamsTab year={year} saved={campaign.teamMessages} draft={teamDraft} setDraft={setTeamDraft} approved={campaign.approved} entries={entries} />
+        </TabsContent>
         <TabsContent value="email" forceMount className="data-[state=inactive]:hidden">
           <EmailTab year={year} campaign={campaign} getting={getting} from={mail.from} />
         </TabsContent>
         <TabsContent value="send">
           <SendTab year={year} campaign={campaign} sending={sending} mail={mail} entries={entries} getting={getting} byEmail={byEmail} myEmail={myEmail}
-            unsavedCategories={!campaign.approved && JSON.stringify(draft) !== JSON.stringify(campaign.categories)} />
+            unsaved={campaign.approved ? null : JSON.stringify(draft) !== JSON.stringify(campaign.categories) ? "categories" : !sameTeamMessages(teamDraft, campaign.teamMessages) ? "team messages" : null} />
         </TabsContent>
       </Tabs>
     </div>

@@ -5,8 +5,8 @@ import { prisma } from "./db"
 import { isoDate, todayLagos } from "./dates"
 import { classifySendError, openMailer, type Mail } from "./email"
 import {
-  buildWrap, getsWrap, CATEGORY_KEYS, CATEGORY_RULES, DEFAULT_CATEGORIES, defaultTemplate, MIN_VISITS, renderEmail,
-  type CategoryKey, type WrapCategory, type WrapData,
+  buildWrap, getsWrap, CATEGORY_KEYS, CATEGORY_RULES, DEFAULT_CATEGORIES, TEAM_MESSAGE_MAX, defaultTemplate, MIN_VISITS, renderEmail,
+  type CategoryKey, type TeamMessages, type WrapCategory, type WrapData,
 } from "./wrap-shared"
 
 /** Test links stop working after this long. */
@@ -33,8 +33,8 @@ export function defaultWrapYear(years: number[], today = todayLagos()) {
   return years.includes(y) ? y : years[0] ?? y
 }
 
-export type Campaign = Omit<WrapCampaign, "categories"> & { categories: WrapCategory[] }
-const typed = (c: WrapCampaign): Campaign => ({ ...c, categories: mergeCategories(c.categories) })
+export type Campaign = Omit<WrapCampaign, "categories" | "teamMessages"> & { categories: WrapCategory[]; teamMessages: TeamMessages }
+const typed = (c: WrapCampaign): Campaign => ({ ...c, categories: mergeCategories(c.categories), teamMessages: (c.teamMessages ?? {}) as TeamMessages })
 
 function mergeCategories(saved: Prisma.JsonValue): WrapCategory[] {
   const list = Array.isArray(saved) ? (saved as unknown as WrapCategory[]) : []
@@ -76,6 +76,11 @@ export const categoriesInput = z.array(z.object({
     ctx.addIssue({ code: "custom", message: `The Sunday percentages must go down: ${by.pillar?.name}, then ${by.steady?.name}, then ${by.homegrown?.name}` })
   }
 })
+
+export const teamMessagesInput = z.record(
+  z.string().min(1).max(200),
+  z.string().trim().max(TEAM_MESSAGE_MAX, `Keep team messages under ${TEAM_MESSAGE_MAX} characters`),
+).transform((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v)))
 
 /** Only while not approved: once approved, everyone must get the same email and rules. */
 export async function saveDraft(year: number, data: Prisma.WrapCampaignUpdateManyMutationInput) {
@@ -149,7 +154,7 @@ export async function approveCampaign(year: number, userId: string) {
     const months = monthsOf(sundays)
     const rows = people
       .filter((p) => getsWrap(p, c.categories))
-      .map((p) => ({ memberId: p.id, data: buildWrap(p, year, months, c.categories) }))
+      .map((p) => ({ memberId: p.id, data: buildWrap(p, year, months, c.categories, c.teamMessages) }))
     if (!rows.length) throw new Error("Nobody would get this wrap. Check the categories.")
     await tx.wrapRecipient.createMany({ data: rows.map((r) => ({ campaignId: c.id, memberId: r.memberId, token: newToken(), data: r.data })) })
     await tx.wrapCampaign.update({ where: { id: c.id }, data: { approvedAt: new Date(), approvedById: userId } })
@@ -192,7 +197,7 @@ export async function sendTest(year: number, memberId: number, to: string, base:
     const { sundays, people } = await wrapPeople(year)
     const p = people.find((x) => x.id === memberId)
     if (!p) throw new Error("Pick whose wrap to use")
-    data = buildWrap(p, year, monthsOf(sundays), c.categories)
+    data = buildWrap(p, year, monthsOf(sundays), c.categories, c.teamMessages)
     if (data.visits < MIN_VISITS) throw new Error("This person came once, so they don’t get a wrap. Pick someone else.")
   }
   const token = newToken()

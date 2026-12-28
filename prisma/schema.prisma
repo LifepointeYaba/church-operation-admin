@@ -337,6 +337,8 @@ model WrapCampaign {
   body         String
   whatsapp     String
   categories   Json
+  /// Words for each team, by team name. A team not listed uses the standard words.
+  teamMessages Json      @default("{}") @map("team_messages")
   batchSize    Int       @default(100) @map("batch_size")
   /// Hash of the email that was last tested; the wrap can only be approved while it matches.
   testedHash   String?   @map("tested_hash")

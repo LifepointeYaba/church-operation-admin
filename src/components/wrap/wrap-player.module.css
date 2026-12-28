@@ -39,7 +39,10 @@
 .bars .held { animation-play-state: paused; }
 
 .tap { position: absolute; top: 0; bottom: 0; z-index: 3; background: none; border: 0; cursor: pointer; }
-.tap:focus-visible { outline: 3px solid #fff; outline-offset: -8px; }
+.tap:focus-visible { outline: none; }
+.tap:focus-visible::after { content: ""; position: absolute; top: calc(50% - 36px); width: 8px; height: 72px; border-radius: 8px; background: #2a2a2a; box-shadow: 0 0 0 2px #fff; }
+.back::after { left: 10px; }
+.next::after { right: 10px; }
 .back { left: 0; width: 32%; }
 .next { left: 32%; right: 0; }
 .controls { position: absolute; z-index: 4; left: 20px; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 10px; justify-content: flex-end; pointer-events: none; }

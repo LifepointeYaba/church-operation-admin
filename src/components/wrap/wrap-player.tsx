@@ -79,7 +79,7 @@ function slidesFor(w: WrapData): Slide[] {
       <p>We saw you {w.topMonthVisits} {w.topMonthVisits === 1 ? "time" : "times"}.</p>
     </> },
     { key: "serving", tone: "sun", body: w.serving
-      ? <><p>And you served with</p><div className={cn(css.big, w.serving.length < 28 && css.huge)}>{w.serving}</div><p>Sunday happens because of people like you.</p></>
+      ? <><p>And you served with</p><div className={cn(css.big, w.serving.length < 28 && css.huge)}>{w.serving}</div><p>{w.servingMessage ?? "Sunday happens because of people like you."}</p></>
       : w.often
         ? <><p>In {w.year + 1}</p><div className={cn(css.big, css.huge)}>Come serve with us</div><p>Worship, media, ushering and more. There is a place for you on the team.</p></>
         : <><p>One thing to know</p><div className={cn(css.big, css.huge)}>You belong here</div><p>Come as you are. There is always a seat for you.</p></> },
@@ -128,6 +128,11 @@ export function WrapPlayer({ data, keyboard = false }: { data: WrapData; keyboar
     const to = p.i + d
     return to < 0 || to >= slides.length ? p : { i: to, prev: p.i, dir: d, run: p.run + 1 }
   }), [slides.length])
+  const tap = (e: React.MouseEvent<HTMLButtonElement>, d: number) => {
+    // A mouse click or touch shouldn't leave the focus mark behind; keyboard clicks have detail 0.
+    if (e.detail) e.currentTarget.blur()
+    go(d)
+  }
   const restart = () => { setPaused(false); setPos((p) => ({ i: 0, prev: p.i, dir: -1, run: p.run + 1 })) }
 
   useEffect(() => {
@@ -157,8 +162,8 @@ export function WrapPlayer({ data, keyboard = false }: { data: WrapData; keyboar
           {slide.confetti && CONFETTI.map((style, n) => <i key={`c${n}`} className={css.drop} style={style} />)}
         </div>
       </div>
-      <button type="button" className={cn(css.tap, css.back)} aria-label="Previous card" onClick={() => go(-1)} />
-      <button type="button" className={cn(css.tap, css.next)} aria-label="Next card" onClick={() => go(1)} />
+      <button type="button" className={cn(css.tap, css.back)} aria-label="Previous card" onClick={(e) => tap(e, -1)} />
+      <button type="button" className={cn(css.tap, css.next)} aria-label="Next card" onClick={(e) => tap(e, 1)} />
       <div className={css.controls}>
         {last ? (<>
           <button type="button" className={css.quiet} onClick={restart}><RotateCcw className="size-4" /> Replay</button>

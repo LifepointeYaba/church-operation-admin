@@ -9,7 +9,7 @@ import { baseUrl, isLocalUrl } from "@/lib/base-url"
 import { emailConfigured } from "@/lib/email"
 import { looksLikeEmail } from "@/lib/wrap-shared"
 import {
-  approveCampaign, categoriesInput, resolveCheck, retryFailed, saveDraft, sendStep, sendTest, setWhatsappSent, templateInput, unapproveCampaign,
+  approveCampaign, categoriesInput, resolveCheck, retryFailed, saveDraft, sendStep, sendTest, setWhatsappSent, teamMessagesInput, templateInput, unapproveCampaign,
 } from "@/lib/wrap"
 
 const NOT_SET_UP = "Email isn’t set up yet. Add GMAIL_USER and GMAIL_APP_PASSWORD first."
@@ -40,6 +40,14 @@ export async function saveCategoriesAction(year: number, input: unknown) {
     const categories = categoriesInput.parse(input)
     await saveDraft(yearInput.parse(year), { categories })
     await audit("year_wrap_categories", "year_wrap", year, null, categories)
+  })
+}
+
+export async function saveTeamMessagesAction(year: number, input: unknown) {
+  return act(async () => {
+    const teamMessages = teamMessagesInput.parse(input)
+    await saveDraft(yearInput.parse(year), { teamMessages })
+    await audit("year_wrap_teams", "year_wrap", year, null, teamMessages)
   })
 }
 

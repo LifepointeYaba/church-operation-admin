@@ -76,7 +76,7 @@ export default async function YearWrapPage({ searchParams }: { searchParams: Pro
         months={monthsOf(sundays)}
         people={rows}
         campaign={{
-          subject: campaign.subject, body: campaign.body, whatsapp: campaign.whatsapp, categories: campaign.categories,
+          subject: campaign.subject, body: campaign.body, whatsapp: campaign.whatsapp, categories: campaign.categories, teamMessages: campaign.teamMessages,
           batchSize: campaign.batchSize, approved: !!campaign.approvedAt, tested: isTested(campaign),
         }}
         sending={{ ...sending, daily }}

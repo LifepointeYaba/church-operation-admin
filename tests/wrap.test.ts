@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { classifySendError } from "@/lib/email"
 import {
-  buildWrap, categoryFor, DEFAULT_CATEGORIES, defaultTemplate, displayFirstName, getsWrap, looksLikeEmail, renderEmail, unknownTags, whatsappText, wrapStats,
+  buildWrap, categoryFor, DEFAULT_CATEGORIES, defaultTeamMessage, defaultTemplate, displayFirstName, getsWrap, looksLikeEmail, renderEmail, unknownTags, whatsappText, wrapStats,
 } from "@/lib/wrap-shared"
 
 const weeks = (f: (i: number) => boolean, n = 52) => Array.from({ length: n }, (_, i) => (f(i) ? "1" : "0")).join("")
@@ -47,6 +47,14 @@ describe("buildWrap", () => {
     expect(w.topMonthVisits).toBe(3)
   })
   it("treats a Worker with no team recorded as serving", () => expect(buildWrap({ ...person, status: "Worker" }, 2026, months, DEFAULT_CATEGORIES).serving).toBeTruthy())
+  it("uses each team's own words, and an admin's words over the standard ones", () => {
+    const words = (teams: string[], own = {}) => buildWrap({ ...person, teams }, 2026, months, DEFAULT_CATEGORIES, own).servingMessage
+    expect(words(["Community Management"])).toBe("You keep the community together.")
+    expect(words(["Community Management", "Community Team"])).toBe("You keep the community together.")
+    expect(words(["Media Team", "Prayer Team"], { "Media Team": "Great shots!" })).toBe(`Great shots! ${defaultTeamMessage("prayer")}`)
+    expect(words(["Media Team"], { "Media Team": "  " })).toBe(defaultTeamMessage("Media Team"))
+    expect(words(["Brand New Team"])).toBe("Sunday happens because of people like you.")
+  })
   it("only fixes names typed in one case", () => {
     expect(displayFirstName("mary-jane")).toBe("Mary-Jane")
     expect(displayFirstName("McDonald")).toBe("McDonald")
