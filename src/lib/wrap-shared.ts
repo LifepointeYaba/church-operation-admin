@@ -162,8 +162,11 @@ function servingMessage(teams: string[], messages: TeamMessages) {
 
 /* ---------- Church twins ---------- */
 
-/** The person on their twin card: `same` counts the Sundays both came to and the ones both missed. */
-export type Twin = { first: string; same: number }
+/** The person on their twin card: `same` counts the Sundays both came to and the ones both missed. `name` is their full name; early wraps may only have `first`. */
+export type Twin = { first: string; name?: string; same: number }
+
+/** Fixes each word on its own, so "ADA obi" becomes "Ada Obi", and drops placeholders like "-". */
+export const displayFullName = (raw: string) => raw.trim().split(/\s+/).filter((w) => /\p{L}/u.test(w)).map(displayFirstName).join(" ")
 
 /**
  * Puts everyone who came at least twice in pairs, by id: twins have each other, and nobody is given out twice.
@@ -171,8 +174,8 @@ export type Twin = { first: string; same: number }
  * that helps, so the last people paired don't get poor matches. With an odd number, the last one joins a pair
  * to make a circle of three. The same people always give the same twins, in any order.
  */
-export function findTwins(people: { id: number; firstName: string; weeks: string }[]): Map<number, Twin> {
-  const pool = people.map((p) => ({ id: p.id, first: displayFirstName(p.firstName), came: [...p.weeks].map((c) => c === "1") }))
+export function findTwins(people: { id: number; firstName: string; name: string; weeks: string }[]): Map<number, Twin> {
+  const pool = people.map((p) => ({ id: p.id, first: displayFirstName(p.firstName), name: displayFullName(p.name), came: [...p.weeks].map((c) => c === "1") }))
     .filter((p) => p.first && p.came.filter(Boolean).length >= MIN_VISITS).sort((a, b) => a.id - b.id)
   const n = pool.length
   const same = pool.map(() => new Array<number>(n).fill(0)), score = pool.map(() => new Array<number>(n).fill(0))
@@ -214,10 +217,10 @@ export function findTwins(people: { id: number; firstName: string; weeks: string
     twin[last] = twin[a]
     twin[a] = last
   }
-  return new Map(pool.flatMap((p, a) => (twin[a] < 0 ? [] : [[p.id, { first: pool[twin[a]].first, same: same[a][twin[a]] }] as const])))
+  return new Map(pool.flatMap((p, a) => (twin[a] < 0 ? [] : [[p.id, { first: pool[twin[a]].first, name: pool[twin[a]].name, same: same[a][twin[a]] }] as const])))
 }
 
-/** Everything a member's wrap shows. Holds first names and nothing else that identifies anyone. */
+/** Everything a member's wrap shows. Holds their first name and their twin's full name, and nothing else that identifies anyone. */
 export type WrapData = {
   first: string
   year: number

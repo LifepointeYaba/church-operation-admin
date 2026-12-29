@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { classifySendError } from "@/lib/email"
 import { categoriesInput } from "@/lib/wrap"
 import {
-  buildWrap, categoryFor, DEFAULT_CATEGORIES, defaultTeamMessage, defaultTemplate, displayFirstName, findTwins, getsWrap, limitForDay, looksLikeEmail, readCategories, sundaysFor, renderEmail, unknownTags, whatsappText, wrapStats,
+  buildWrap, categoryFor, DEFAULT_CATEGORIES, defaultTeamMessage, defaultTemplate, displayFirstName, displayFullName, findTwins, getsWrap, limitForDay, looksLikeEmail, readCategories, sundaysFor, renderEmail, unknownTags, whatsappText, wrapStats,
 } from "@/lib/wrap-shared"
 
 const weeks = (f: (i: number) => boolean, n = 52) => Array.from({ length: n }, (_, i) => (f(i) ? "1" : "0")).join("")
@@ -96,7 +96,7 @@ describe("limitForDay", () => {
 })
 
 describe("findTwins", () => {
-  const p = (id: number, weeks: string, firstName = `P${id}`) => ({ id, firstName, weeks })
+  const p = (id: number, weeks: string, firstName = `P${id}`) => ({ id, firstName, name: `${firstName} Obi`, weeks })
   const idOf = (t: ReturnType<typeof findTwins>, id: number) => Number(t.get(id)!.first.slice(1))
   const crowd = (n: number, seed: number) => {
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -104,10 +104,10 @@ describe("findTwins", () => {
   }
   it("pairs exact matches first and counts Sundays both came or both missed", () => {
     const t = findTwins([p(1, "110000"), p(2, "110000", "ADA"), p(3, "111000"), p(4, "111100")])
-    expect(t.get(1)).toEqual({ first: "Ada", same: 6 })
-    expect(t.get(2)).toEqual({ first: "P1", same: 6 })
-    expect(t.get(3)).toEqual({ first: "P4", same: 5 })
-    expect(t.get(4)).toEqual({ first: "P3", same: 5 })
+    expect(t.get(1)).toMatchObject({ first: "Ada", same: 6 })
+    expect(t.get(2)).toMatchObject({ first: "P1", same: 6 })
+    expect(t.get(3)).toMatchObject({ first: "P4", same: 5 })
+    expect(t.get(4)).toMatchObject({ first: "P3", same: 5 })
   })
   it("gives everyone a different twin who has them back, with one circle of three if the number is odd", () => {
     for (const n of [2, 3, 4, 5, 60, 81]) {
@@ -127,6 +127,12 @@ describe("findTwins", () => {
     const t = findTwins([p(1, "1100"), p(2, "1100"), p(3, "1110")])
     expect([1, 2, 3].map((i) => idOf(t, i)).sort()).toEqual([1, 2, 3])
     expect([1, 2, 3].some((i) => idOf(t, i) === i)).toBe(false)
+  })
+  it("gives the twin's full name, tidied up", () => {
+    const t = findTwins([p(1, "1100"), { id: 2, firstName: "ADA", name: "ADA  obi-okoro", weeks: "1100" }])
+    expect(t.get(1)).toEqual({ first: "Ada", name: "Ada Obi-Okoro", same: 4 })
+    expect(displayFullName("Ada -")).toBe("Ada")
+    expect(displayFullName("Taiwo (Peace) McDonald")).toBe("Taiwo (Peace) McDonald")
   })
   it("never uses or matches people who came once", () => {
     const t = findTwins([p(1, "1100"), p(2, "1000"), p(3, "0011")])

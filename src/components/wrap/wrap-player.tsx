@@ -72,10 +72,10 @@ function slidesFor(w: WrapData): Slide[] {
     </> },
     !!w.twin && { key: "twin", tone: "orange", body: <>
       <p>Your church twin is</p>
-      <div className={cn(css.big, w.twin.first.length < 14 && css.huge)}>
-        <span className="sr-only">{w.twin.first}</span>
+      <div className={cn(css.big, (w.twin.name ?? w.twin.first).length < 14 && css.huge)}>
+        <span className="sr-only">{(w.twin.name ?? w.twin.first)}</span>
         {/* Letters stay grouped by word, so a long name breaks at its spaces. */}
-        <span aria-hidden>{w.twin.first.split(/\s+/).map((word, n, all) => (
+        <span aria-hidden>{(w.twin.name ?? w.twin.first).split(/\s+/).map((word, n, all) => (
           <span key={n}><span className={css.word}>{[...word].map((c, i) => <span key={i} className={css.letter} style={delay(i + n * 4)}>{c}</span>)}</span>{n < all.length - 1 && " "}</span>
         ))}</span>
       </div>
