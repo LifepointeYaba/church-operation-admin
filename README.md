@@ -43,6 +43,15 @@ npm run dev
 | `npm run setup-admin` | Create the first Super Admin, or `--reset` any user's password |
 | `npm run db:studio` | Prisma Studio |
 
+## Event check-in
+
+**Event check-in** (anyone who can mark attendance) gives a link, QR code and A4 poster where people type their phone number to check in and see their record. New numbers become First Timers.
+
+- **Sunday service**: one permanent code (`/checkin/sunday`). It works on Sundays only and marks people present in the register.
+- **Special events**: each has its own code with opening and closing times (Lagos time). They are stored apart from Sundays, so streaks and absent lists don't change. Each also gets its own first timer link with the same times.
+
+If someone checks in and later fills a first timer form with the same number, the form updates the record check-in made.
+
 ## Year wrap
 
 **Year wrap** (Admin and Super Admin) builds each member's look back at the year from attendance: preview people, edit categories, team words and the message, send yourself a test, approve, then send one batch a day, with a number you choose for each day.

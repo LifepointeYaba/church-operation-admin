@@ -151,6 +151,8 @@ export async function mergeMembers(keepId: number, removeId: number) {
     prisma.followUp.updateMany({ where: { memberId: removeId }, data: { memberId: keepId } }),
     prisma.statusHistory.updateMany({ where: { memberId: removeId }, data: { memberId: keepId } }),
     prisma.firstTimerResponse.updateMany({ where: { memberId: removeId }, data: { memberId: keepId } }),
+    prisma.$executeRaw`INSERT INTO checkins (event_id, member_id, date, is_new, source, created_at)
+      SELECT event_id, ${keepId}, date, false, source, created_at FROM checkins WHERE member_id = ${removeId} ON CONFLICT DO NOTHING`,
     prisma.statusSuggestion.deleteMany({ where: { memberId: removeId } }),
     // Year wrap: if the removed record was already sent its wrap, keep that one (its link is in their inbox, and they mustn't get a second).
     prisma.$executeRaw`DELETE FROM wrap_recipients k USING wrap_recipients r

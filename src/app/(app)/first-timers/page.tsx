@@ -3,7 +3,7 @@ import QRCode from "qrcode"
 import { requirePermission } from "@/lib/auth"
 import { baseUrl, isLocalUrl } from "@/lib/base-url"
 import { prisma } from "@/lib/db"
-import { linkWindow, upcomingSunday } from "@/lib/first-timers"
+import { formWindow, upcomingSunday } from "@/lib/first-timers"
 import { formatDate, fromIso, isSunday, isoDate } from "@/lib/dates"
 import { displayPhone } from "@/lib/phone"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,24 +16,30 @@ import { CopyLinkButton, DeleteLinkButton, DeleteRegistrationButton, DownloadQrB
 
 export const metadata = { title: "First timer link" }
 
-export default async function FirstTimersPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+export default async function FirstTimersPage({ searchParams }: { searchParams: Promise<{ date?: string; event?: string }> }) {
   await requirePermission("attendance.mark")
   const sp = await searchParams
   const picked = sp.date ? fromIso(sp.date) : null
-  const date = picked && isSunday(picked) ? isoDate(picked) : upcomingSunday()
+  const eventId = sp.event && /^\d+$/.test(sp.event) ? Number(sp.event) : null
+  const sunday = picked && isSunday(picked) ? isoDate(picked) : upcomingSunday()
 
   const [link, recent] = await Promise.all([
     prisma.firstTimerLink.findUnique({
-      where: { serviceDate: new Date(`${date}T00:00:00.000Z`) },
+      where: eventId ? { eventId } : { serviceDate: new Date(`${sunday}T00:00:00.000Z`) },
       include: {
+        event: true,
         responses: {
           orderBy: { createdAt: "desc" },
           include: { member: { select: { id: true, status: true } } },
         },
       },
     }),
-    prisma.firstTimerLink.findMany({ orderBy: { serviceDate: "desc" }, take: 12, include: { _count: { select: { responses: true } } } }),
+    prisma.firstTimerLink.findMany({ orderBy: { serviceDate: "desc" }, take: 12, include: { event: { select: { name: true } }, _count: { select: { responses: true } } } }),
   ])
+  // A special event's link shows under the event's name; everything else is a Sunday.
+  const event = link?.event ?? null
+  const date = event ? isoDate(link!.serviceDate) : sunday
+  const day = event ? `${event.name}, ${formatDate(date, "long")}` : `Sunday ${formatDate(date, "long")}`
 
   const url = link ? `${await baseUrl()}/welcome/${link.token}` : null
   const [qrPng, qrSvg] = url
@@ -42,7 +48,7 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
       QRCode.toString(url, { type: "svg", margin: 2, errorCorrectionLevel: "M", color: { dark: "#1c1917", light: "#ffffff" } }),
     ])
     : [null, null]
-  const window = link ? linkWindow(link.serviceDate) : null
+  const window = link ? formWindow(link) : null
   const localOnly = url ? isLocalUrl(url) : false
 
   return (
@@ -54,16 +60,16 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Sunday {formatDate(date, "long")}</CardTitle>
-          <CardDescription>The form opens the day before the Sunday and closes at the end of that Sunday.</CardDescription>
+          <CardTitle className="text-base">{day}</CardTitle>
+          <CardDescription>{event ? "The form opens and closes with the event’s check-in times. It doesn’t count as a Sunday." : "The form opens the day before the Sunday and closes at the end of that Sunday."}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <GenerateLinkForm date={date} hasLink={!!link} />
+          <GenerateLinkForm key={sunday} date={sunday} hasLink={!!link} />
           {link && url && qrPng && (
             <div className="grid gap-5 md:grid-cols-[220px_1fr]">
               <div className="mx-auto w-full max-w-[240px] rounded-xl border bg-white p-3 md:max-w-none">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={qrPng} alt={`QR code for the first timer form, Sunday ${formatDate(date, "long")}`} className="w-full" />
+                <img src={qrPng} alt={`QR code for the first timer form, ${day}`} className="w-full" />
               </div>
               <div className="min-w-0 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -71,7 +77,7 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
                     ? <Badge variant="destructive">Closed</Badge>
                     : window?.open
                       ? <Badge className="bg-emerald-600 text-white">Open</Badge>
-                      : <Badge variant="outline">{window?.reason === "closed" ? "Window ended" : "Opens the day before"}</Badge>}
+                      : <Badge variant="outline">{window?.reason === "closed" ? "Window ended" : event ? "Opens with the event" : "Opens the day before"}</Badge>}
                   <span className="text-sm text-muted-foreground">{link.responses.length} registered</span>
                 </div>
                 <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
@@ -83,7 +89,7 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
                   <DownloadQrButton href={qrPng} fileName={`first-timer-qr-${date}.png`} label="QR (PNG)" />
                   <DownloadQrButton href={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg!)}`} fileName={`first-timer-qr-${date}.svg`} label="SVG (print)" variant="outline" />
                   <LinkActiveToggle id={link.id} active={link.active} />
-                  <DeleteLinkButton id={link.id} label={`Sunday ${formatDate(date, "long")}`} registrations={link.responses.length} />
+                  <DeleteLinkButton id={link.id} label={day} registrations={link.responses.length} />
                 </div>
                 {localOnly && (
                   <Alert>
@@ -102,7 +108,7 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Registered on this link ({link.responses.length})</CardTitle>
-            <CardDescription>Already marked present for {formatDate(date, "long")}. When the attendance file for this Sunday is uploaded, these people are matched and skipped; first timers who aren’t here go to review.</CardDescription>
+            <CardDescription>{event ? "Also checked in to the event." : <>Already marked present for {formatDate(date, "long")}. When the attendance file for this Sunday is uploaded, these people are matched and skipped; first timers who aren’t here go to review.</>}</CardDescription>
           </CardHeader>
           <CardContent>
             {link.responses.length === 0 ? <EmptyState title="No one has registered yet" /> : (<>
@@ -178,13 +184,14 @@ export default async function FirstTimersPage({ searchParams }: { searchParams: 
             <ul className="divide-y text-sm">
               {recent.map((l) => {
                 const d = isoDate(l.serviceDate)
+                const label = l.event ? `${l.event.name}, ${formatDate(d, "long")}` : `Sunday ${formatDate(d, "long")}`
                 return (
                   <li key={l.id} className="flex items-center gap-1">
-                    <NavLink href={`?date=${d}`} className={cn("flex min-w-0 flex-1 flex-col py-2 hover:underline sm:flex-row sm:items-center sm:justify-between sm:gap-3", d === date && "font-semibold")}>
-                      <span>Sunday {formatDate(d, "long")}</span>
+                    <NavLink href={l.eventId ? `?event=${l.eventId}` : `?date=${d}`} className={cn("flex min-w-0 flex-1 flex-col py-2 hover:underline sm:flex-row sm:items-center sm:justify-between sm:gap-3", l.id === link?.id && "font-semibold")}>
+                      <span>{label}</span>
                       <span className="text-muted-foreground">{l._count.responses} registered{!l.active && " · closed"}</span>
                     </NavLink>
-                    <DeleteLinkButton id={l.id} label={`Sunday ${formatDate(d, "long")}`} registrations={l._count.responses} size="icon" />
+                    <DeleteLinkButton id={l.id} label={label} registrations={l._count.responses} size="icon" />
                   </li>
                 )
               })}

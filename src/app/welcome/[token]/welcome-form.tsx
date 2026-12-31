@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react"
 import { ChevronDown, Heart, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { PHONE_ERROR } from "@/lib/checkin-shared"
+import { normalizePhone } from "@/lib/phone"
 import { BIBLE_VERSES, CHURCH_HOME, GROWTH, HOW_HEARD, INTERESTS } from "@/lib/first-timers-shared"
 import { submitFirstTimerAction } from "../actions"
 
@@ -74,7 +76,7 @@ function Chips({ options, value, onChange, label }: { options: string[]; value: 
   )
 }
 
-export function WelcomeForm({ token, sunday }: { token: string; sunday: string }) {
+export function WelcomeForm({ token, day }: { token: string; day: string }) {
   const [f, setF] = useState<Form>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<{ firstName: string; verse: (typeof BIBLE_VERSES)[number] } | null>(null)
@@ -85,7 +87,7 @@ export function WelcomeForm({ token, sunday }: { token: string; sunday: string }
     e.preventDefault()
     setError(null)
     if (f.fullName.trim().length < 2) return setError("Please enter your full name.")
-    if (f.phone.replace(/\D/g, "").length < 10) return setError("Please enter your phone number.")
+    if (!normalizePhone(f.phone).phoneKey) return setError(PHONE_ERROR)
     start(async () => {
       try {
         const r = await submitFirstTimerAction(token, f)
@@ -126,7 +128,7 @@ export function WelcomeForm({ token, sunday }: { token: string; sunday: string }
         </div>
         <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">Welcome Home</h1>
         <p className="text-muted-foreground sm:text-lg">We’re so glad you joined us today. Fill this out so we can stay connected and help you take your next step.</p>
-        <p className="text-xs font-semibold tracking-wide text-[#c2410c] uppercase sm:text-sm">Sunday {sunday}</p>
+        <p className="text-xs font-semibold tracking-wide text-[#c2410c] uppercase sm:text-sm">{day}</p>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/lifepointe-horizontal-color.png" alt="LifePointe" className="hidden w-40 pt-6 lg:block dark:lg:hidden" />
         {/* eslint-disable-next-line @next/next/no-img-element */}

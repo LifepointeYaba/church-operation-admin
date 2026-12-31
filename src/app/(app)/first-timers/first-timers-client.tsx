@@ -25,7 +25,7 @@ export function GenerateLinkForm({ date, hasLink }: { date: string; hasLink: boo
       <label className="min-w-0 flex-1 space-y-1 text-sm sm:flex-none">
         <span className="block font-medium">Sunday</span>
         <Input type="date" className="h-10 w-full sm:h-9 sm:w-auto" value={value}
-          onChange={(e) => { setValue(e.target.value); if (e.target.value && new Date(`${e.target.value}T00:00:00Z`).getUTCDay() === 0) setParams({ date: e.target.value }) }} />
+          onChange={(e) => { setValue(e.target.value); if (e.target.value && new Date(`${e.target.value}T00:00:00Z`).getUTCDay() === 0) setParams({ date: e.target.value, event: null }) }} />
       </label>
       {!hasLink && (
         <Button className="h-10 w-full sm:h-9 sm:w-auto" loading={m.isPending} disabled={!isSunday}><Link2 className="size-4" /> Generate link</Button>
@@ -77,14 +77,14 @@ export function LinkActiveToggle({ id, active }: { id: number; active: boolean }
 export function DeleteRegistrationButton({ id, name }: { id: number; name: string }) {
   const confirm = useConfirm()
   const m = useActionMutation((v: number) => deleteRegistrationAction(v), {
-    success: (r) => ({ title: `${r.name} deleted`, description: r.memberDeleted ? "Their registration, attendance and member record were removed." : "Their registration and attendance for this Sunday were removed." }),
+    success: (r) => ({ title: `${r.name} deleted`, description: r.memberDeleted ? "Their registration, attendance and member record were removed." : "Their registration was removed." }),
   })
   return (
     <Button size="icon" variant="ghost" aria-label={`Delete ${name}`} loading={m.isPending}
       onClick={async () => {
         const ok = await confirm({
           title: `Delete ${name}?`,
-          description: "Removes this registration and the attendance it added for this Sunday. If the form created this person and they have no other attendance, their member record is deleted too. This can’t be undone.",
+          description: "Removes this registration and the attendance it added. If they also checked in by themselves, that check-in and their member record stay. If only the form created this person, their member record is deleted too. This can’t be undone.",
           confirmLabel: "Delete", destructive: true,
         })
         if (ok) m.mutate(id)

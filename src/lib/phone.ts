@@ -32,3 +32,6 @@ export function displayPhone(phone: string | null | undefined): string {
   }
   return phone
 }
+
+/** Nigerian mobile numbers start with 070, 080, 081, 090 or 091. Takes a +234 key from normalizePhone. */
+export const isNigerianMobile = (phoneKey: string | null) => !!phoneKey && /^\+234(70|80|81|90|91)\d{8}$/.test(phoneKey)

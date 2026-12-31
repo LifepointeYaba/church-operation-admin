@@ -74,6 +74,7 @@ model Member {
   followUps        FollowUp[]
   suggestions      StatusSuggestion[]
   firstTimerForms  FirstTimerResponse[]
+  checkins         Checkin[]
   uploadMarks      UploadMark[]
   wraps            WrapRecipient[]
   wrapTests        WrapTest[]
@@ -132,10 +133,63 @@ model FirstTimerLink {
   active      Boolean  @default(true)
   createdById String?  @map("created_by_id")
   createdAt   DateTime @default(now()) @map("created_at")
+  /// Set when the link is for a special event (Cross Over…) instead of a Sunday: it then opens and closes with the event.
+  eventId     Int?     @unique @map("event_id")
 
+  event     CheckinEvent?        @relation(fields: [eventId], references: [id], onDelete: Cascade)
   responses FirstTimerResponse[]
 
   @@map("first_timer_links")
+}
+
+/// A public check-in page (link + QR code). "special" = one event with opening and closing times;
+/// "sunday" = the single permanent link that works every Sunday and marks Sunday attendance.
+model CheckinEvent {
+  id          Int       @id @default(autoincrement())
+  token       String    @unique
+  name        String
+  kind        String    @default("special")
+  /// The day the event counts for, even when it runs past midnight. Null for the Sunday link.
+  date        DateTime? @db.Date
+  opensAt     DateTime? @map("opens_at")
+  closesAt    DateTime? @map("closes_at")
+  active      Boolean   @default(true)
+  createdById String?   @map("created_by_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  checkins       Checkin[]
+  firstTimerLink FirstTimerLink?
+
+  @@map("checkin_events")
+}
+
+/// One person checked in. Special events live only here, so they never change Sunday streaks or absent lists.
+model Checkin {
+  id        Int      @id @default(autoincrement())
+  eventId   Int      @map("event_id")
+  memberId  Int      @map("member_id")
+  date      DateTime @db.Date
+  /// True when the person's member record was created by this check-in.
+  isNew     Boolean  @default(false) @map("is_new")
+  /// "checkin" = the check-in page, "form" = added by the event's first-timer form.
+  source    String   @default("checkin")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  event  CheckinEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  member Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, memberId, date])
+  @@index([memberId])
+  @@map("checkins")
+}
+
+/// Counts phone lookups per connection for a few minutes, so nobody can try thousands of numbers.
+model CheckinLimit {
+  bucket  String   @id
+  count   Int      @default(1)
+  resetAt DateTime @map("reset_at")
+
+  @@map("checkin_limits")
 }
 
 /// One first-timer form submission. The person is also created/matched as a member and marked present.

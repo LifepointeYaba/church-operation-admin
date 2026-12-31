@@ -147,9 +147,9 @@ export async function deleteUpload(db: PrismaClient, uploadId: number): Promise<
     // 5. People it created: removed when nothing else records them.
     const created = await tx.member.findMany({
       where: { uploadId },
-      select: { id: true, _count: { select: { attendance: true, firstTimerForms: true, followUps: true } } },
+      select: { id: true, _count: { select: { attendance: true, firstTimerForms: true, followUps: true, checkins: true } } },
     })
-    const removable = created.filter((m) => !m._count.attendance && !m._count.firstTimerForms && !m._count.followUps).map((m) => m.id)
+    const removable = created.filter((m) => !m._count.attendance && !m._count.firstTimerForms && !m._count.followUps && !m._count.checkins).map((m) => m.id)
     if (removable.length) res.membersDeleted = (await tx.member.deleteMany({ where: { id: { in: removable } } })).count
     res.membersKept = created.length - removable.length
     // A kept person whose marks were handed to another upload now belongs to that upload, so deleting it later removes them too.

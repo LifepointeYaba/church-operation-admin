@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto"
 import { z } from "zod"
-import type { PrismaClient } from "@prisma/client"
+import type { CheckinEvent, PrismaClient } from "@prisma/client"
 import { prisma } from "./db"
 import { audit } from "./audit"
-import { normalizePhone } from "./phone"
+import { isNigerianMobile, normalizePhone } from "./phone"
+import { PHONE_ERROR, eventWindow } from "./checkin-shared"
 import { cleanName, nameKey } from "./keys"
 import { cleanEmail, cleanGender, flagsFor } from "./import/attendance"
 import { syncHeadcountsForMark } from "./headcount-sync"
@@ -43,6 +44,14 @@ export function linkWindow(serviceDate: Date, today = todayLagos()) {
   return { open: true as const }
 }
 
+/** When a link takes answers: a special event's link follows the event's times, any other follows its Sunday. */
+export function formWindow(link: { active: boolean; serviceDate: Date; event: CheckinEvent | null }, now = new Date()) {
+  if (!link.active) return { open: false as const, reason: "closed" as const }
+  if (!link.event) return linkWindow(link.serviceDate, todayLagos(now))
+  const w = eventWindow({ ...link.event, active: true }, now) // closing check-in by hand doesn't close the form
+  return w.open ? { open: true as const } : { open: false as const, reason: w.reason === "not_yet" ? ("not_yet" as const) : ("closed" as const) }
+}
+
 const optionOf = (list: string[]) => z.string().trim().optional().transform((v) => (v && list.includes(v) ? v : null))
 const text = (max: number) => z.string().trim().max(max).optional().transform((v) => v || null)
 
@@ -72,15 +81,15 @@ export type FirstTimerInput = z.input<typeof firstTimerInput>
  */
 export async function submitFirstTimerForm(token: string, input: FirstTimerInput) {
   const v = firstTimerInput.parse(input)
-  const link = await prisma.firstTimerLink.findUnique({ where: { token } })
+  const link = await prisma.firstTimerLink.findUnique({ where: { token }, include: { event: true } })
   if (!link || !link.active) throw new Error("This form link is no longer active.")
-  const window = linkWindow(link.serviceDate)
+  const window = formWindow(link)
   if (!window.open) throw new Error(window.reason === "closed" ? "This form has closed." : "This form isn't open yet.")
   const firstName = cleanName(v.fullName).split(" ")[0]
   if (v.website) return { firstName } // bot: pretend it worked
 
   const ph = normalizePhone(v.phone)
-  if (!ph.phoneKey) throw new Error("Enter a valid 11-digit phone number, e.g. 0803 123 4567")
+  if (!ph.phoneKey) throw new Error(PHONE_ERROR)
   const name = cleanName(v.fullName)
   const lastName = name.split(" ").slice(1).join(" ")
   const email = cleanEmail(v.email)
@@ -97,12 +106,30 @@ export async function submitFirstTimerForm(token: string, input: FirstTimerInput
   // Prefer the same name on a shared phone; otherwise the only person with this phone.
   const match = matches.find((m) => m.nameKey === nameKey(firstName, lastName)) ?? (matches.length === 1 ? matches[0] : undefined)
 
+  // Numbers already saved always work; new ones must be Nigerian mobile numbers.
+  if (!matches.length && !isNigerianMobile(ph.phoneKey)) throw new Error(PHONE_ERROR)
+  // The check-in page created this record and they haven't filled a form yet: they are a first timer completing their
+  // details, not someone "already registered", so the form's answers replace what they typed at check-in.
+  const fresh = !!match && match.status === status && await prisma.checkin.count({ where: { memberId: match.id, isNew: true } }) > 0
+    && await prisma.firstTimerResponse.count({ where: { memberId: match.id } }) === 0
+
   const member = await prisma.$transaction(async (tx) => {
-    const service = await tx.service.upsert({
-      where: { date: link.serviceDate }, create: { date: link.serviceDate, recordTaken: true }, update: { recordTaken: true },
-    })
     let memberId: number
-    if (match) {
+    if (match && fresh) {
+      memberId = match.id
+      const key = nameKey(firstName, lastName)
+      const clash = key !== match.nameKey && await tx.member.findFirst({ where: { id: { not: match.id }, nameKey: key, phoneKey: ph.phoneKey } })
+      // A form with only a first name never wipes the last name given at check-in.
+      const named = !clash && lastName ? { firstName, lastName, nameKey: key } : {}
+      const g = gender ?? match.gender
+      await tx.member.update({
+        where: { id: match.id },
+        data: {
+          ...named, gender: g, email: email ?? match.email, address: v.address ?? match.address,
+          flags: [...flagsFor({ lastName: named.lastName ?? match.lastName, gender: g, phoneProblem: null }), ...match.flags.filter((f) => f === "shared_phone")],
+        },
+      })
+    } else if (match) {
       memberId = match.id
       const fill: Record<string, string> = {}
       if (!match.email && email) fill.email = email
@@ -119,13 +146,25 @@ export async function submitFirstTimerForm(token: string, input: FirstTimerInput
       await tx.statusHistory.create({ data: { memberId: created.id, old: null, new: status, reason: "First-timer form" } })
       memberId = created.id
     }
-    await syncHeadcountsForMark(tx, memberId, dateIso, async () => {
-      await tx.attendance.upsert({
-        where: { memberId_serviceId: { memberId, serviceId: service.id } },
-        create: { memberId, serviceId: service.id },
+    if (link.event) {
+      // Special event: counts as an event check-in, never as a Sunday.
+      await tx.checkin.upsert({
+        where: { eventId_memberId_date: { eventId: link.event.id, memberId, date: link.serviceDate } },
+        create: { eventId: link.event.id, memberId, date: link.serviceDate, isNew: !match, source: "form" },
         update: {},
       })
-    })
+    } else {
+      const service = await tx.service.upsert({
+        where: { date: link.serviceDate }, create: { date: link.serviceDate, recordTaken: true }, update: { recordTaken: true },
+      })
+      await syncHeadcountsForMark(tx, memberId, dateIso, async () => {
+        await tx.attendance.upsert({
+          where: { memberId_serviceId: { memberId, serviceId: service.id } },
+          create: { memberId, serviceId: service.id },
+          update: {},
+        })
+      })
+    }
     await tx.$executeRaw`
       UPDATE members SET first_seen_service_id = (
         SELECT a.service_id FROM attendance a JOIN services s ON s.id = a.service_id
@@ -136,13 +175,13 @@ export async function submitFirstTimerForm(token: string, input: FirstTimerInput
         linkId: link.id, memberId, fullName: name, phone: ph.phone!, phoneKey: ph.phoneKey, email, gender,
         birthday: v.birthday, address: v.address, howHeard: v.howHeard, churchHome: v.churchHome,
         interests: v.interests, growth: v.growth, prayerRequest: v.prayerRequest, comments: v.comments,
-        improve: v.improve, onWhatsapp: v.onWhatsapp, matchedExisting: !!match,
+        improve: v.improve, onWhatsapp: v.onWhatsapp, matchedExisting: !!match && !fresh,
       },
     })
     return memberId
   }, { timeout: 20_000, maxWait: 10_000 })
 
-  await audit("first_timer_form", "member", member, null, { date: dateIso, matchedExisting: !!match })
+  await audit("first_timer_form", "member", member, null, { date: dateIso, matchedExisting: !!match && !fresh, completedCheckin: fresh })
   return { firstName }
 }
 
@@ -178,17 +217,23 @@ export async function deleteRegistration(responseId: number) {
   let memberDeleted = false
   await prisma.$transaction(async (tx) => {
     await tx.firstTimerResponse.delete({ where: { id: r.id } })
-    const service = await tx.service.findUnique({ where: { date: r.link.serviceDate } })
-    if (r.memberId && service) {
+    const service = r.link.eventId ? null : await tx.service.findUnique({ where: { date: r.link.serviceDate } })
+    if (r.memberId) {
       const memberId = r.memberId
-      await syncHeadcountsForMark(tx, memberId, dateIso, async () => {
-        await tx.attendance.deleteMany({ where: { memberId, serviceId: service.id } })
-      })
-      const [otherMarks, otherForms] = await Promise.all([
+      if (r.link.eventId) await tx.checkin.deleteMany({ where: { eventId: r.link.eventId, memberId, source: "form" } })
+      // They also checked in themselves that Sunday: that check-in, and their attendance, stay.
+      const checkedIn = await tx.checkin.count({ where: { memberId, date: r.link.serviceDate, event: { kind: "sunday" } } })
+      if (service && !checkedIn) {
+        await syncHeadcountsForMark(tx, memberId, dateIso, async () => {
+          await tx.attendance.deleteMany({ where: { memberId, serviceId: service.id } })
+        })
+      }
+      const [otherMarks, otherForms, checkins] = await Promise.all([
         tx.attendance.count({ where: { memberId } }),
         tx.firstTimerResponse.count({ where: { memberId } }),
+        tx.checkin.count({ where: { memberId } }),
       ])
-      if (!r.matchedExisting && otherMarks === 0 && otherForms === 0) {
+      if (!r.matchedExisting && otherMarks === 0 && otherForms === 0 && checkins === 0) {
         await tx.member.delete({ where: { id: memberId } })
         memberDeleted = true
       } else {
